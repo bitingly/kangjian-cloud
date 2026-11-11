@@ -1,0 +1,32 @@
+# 默认忽略的文件
+/shelf/
+/workspace.xml
+# 基于编辑器的 HTTP 客户端请求
+/httpRequests/
+# 已忽略包含查询文件的默认文件夹
+/queries/
+# Datasource local storage ignored files
+/dataSources/
+/dataSources.local.xml
+# ---------- 编译产物 ----------
+target/
+*.class
+
+# ---------- IDEA ----------
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# ---------- 日志 / 临时 ----------
+*.log
+logs/
+*.tmp
+
+# ---------- 系统文件 ----------
+.DS_Store
+Thumbs.db
+
+# ---------- 本地敏感配置 ----------
+application-local.yml
