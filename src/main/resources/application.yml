@@ -4,3 +4,48 @@ server:
 spring:
   application:
     name: kangjian-cloud-server
+
+  # ============ 数据源(Spring Boot 默认用 HikariCP 连接池)============
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # 参数说明:
+    #   useUnicode/characterEncoding=UTF-8  中文不乱码
+    #   useSSL=false                        本地不开 SSL(否则连不上)
+    #   serverTimezone=Asia/Shanghai        MySQL 8 驱动必须指定时区
+    #   allowPublicKeyRetrieval=true        本地 root 密码认证需要
+    url: jdbc:mysql://localhost:3306/kangjian_cloud?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: 1234
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+
+  # ============ Flyway:启动时执行 db/migration/V*.sql ============
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    encoding: UTF-8
+
+# ============ MyBatis-Plus ============
+mybatis-plus:
+  mapper-locations: classpath:/mapper/*.xml
+  type-aliases-package: com.kangjian.cloud.**.entity
+  configuration:
+    # 下划线转驼峰:card_number -> cardNumber
+    map-underscore-to-camel-case: true
+    # 控制台打印 SQL(开发期开着,上线要关)
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    banner: false
+    db-config:
+      # 主键自增
+      id-type: auto
+      # 逻辑删除字段
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+logging:
+  level:
+    com.kangjian.cloud: debug
