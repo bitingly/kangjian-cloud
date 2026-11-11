@@ -1,4 +1,4 @@
-package com.kangjian.cloud.controller;
+package com.kangjian.cloud;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
