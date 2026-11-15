@@ -1,0 +1,31 @@
+package com.kangjian.cloud.product.controller;
+
+import com.kangjian.cloud.common.result.R;
+import com.kangjian.cloud.common.result.RPage;
+import com.kangjian.cloud.product.service.PackageService;
+import com.kangjian.cloud.product.vo.PackageVo;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+@Tag(name = "体检套餐", description = "体检套餐相关接口")
+public class PackagesController {
+
+    private final PackageService packageService;
+
+    /** GET /api/c/packages?page=1&size=12&keyword=&sortBy= */
+    @Operation(summary = "套餐列表(分页 + 关键字 + 排序)")
+    @GetMapping("/api/c/packages")
+    public R<RPage<PackageVo>> packages(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "12") int size,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String sortBy) {
+        return R.ok(packageService.page(page, size, keyword, sortBy));
+    }
+}
