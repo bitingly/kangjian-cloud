@@ -1,0 +1,30 @@
+package com.kangjian.cloud.config;
+
+import com.kangjian.cloud.security.AuthInterceptor;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+@RequiredArgsConstructor
+public class WebMvcConfig implements WebMvcConfigurer {
+
+    private final AuthInterceptor authInterceptor;
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(authInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(
+                        "/api/c/ping",              // 健康检查
+                        "/api/c/packages",          // 套餐列表(游客能看)
+                        "/api/c/packages/**",       // 套餐详情
+                        "/api/c/categories",        // 分类
+                        "/api/c/stores",            // 门店
+                        "/api/c/auth/**",           // 发验证码 + 登录
+                        "/api/admin/auth/**",       // MIS 登录
+                        "/error"
+                );
+    }
+}

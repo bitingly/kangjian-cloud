@@ -52,3 +52,8 @@ springdoc:
     # 按接口路径排序,方便看
     operations-sorter: method
     tags-sorter: alpha
+# ============ JWT ============
+kj:
+  jwt:
+      secret: kangjian-cloud-secret-key-please-change-in-production-2026
+      expire-hours: 24
