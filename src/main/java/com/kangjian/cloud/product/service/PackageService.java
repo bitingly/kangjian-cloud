@@ -31,29 +31,35 @@ public class PackageService {
     /** 套餐列表(分页 + 关键字 + 排序) */
     public RPage<PackageVo> page(int page, int size, String keyword, String sortBy) {
 
+        // 组装查询条件：仅查询上架(status=1)的套餐，若关键字非空则按名称或副标题模糊匹配
         var wrapper = Wrappers.<PackageEntity>lambdaQuery()
                 .eq(PackageEntity::getStatus, 1)
                 .and(StringUtils.hasText(keyword), w -> w
                         .like(PackageEntity::getName, keyword)
                         .or().like(PackageEntity::getSubtitle, keyword));
 
+        // 根据排序字段选择排序方式；未识别到合法排序参数时，按 sort 升序、id 降序兜底
         if ("priceAsc".equals(sortBy)) {
-            wrapper.orderByAsc(PackageEntity::getPrice);
+            wrapper.orderByAsc(PackageEntity::getPrice);          // 价格升序
         } else if ("priceDesc".equals(sortBy)) {
-            wrapper.orderByDesc(PackageEntity::getPrice);
+            wrapper.orderByDesc(PackageEntity::getPrice);         // 价格降序
         } else if ("salesDesc".equals(sortBy)) {
-            wrapper.orderByDesc(PackageEntity::getSales);
+            wrapper.orderByDesc(PackageEntity::getSales);         // 销量降序
         } else {
-            wrapper.orderByAsc(PackageEntity::getSort).orderByDesc(PackageEntity::getId);
+            wrapper.orderByAsc(PackageEntity::getSort).orderByDesc(PackageEntity::getId); // 默认：权重升序 + 最新优先
         }
 
+        // 执行分页查询，返回当前页数据与总记录数
         IPage<PackageEntity> p = packageMapper.selectPage(new Page<>(page, size), wrapper);
 
+        // 批量获取分类名映射，避免每条记录重复查询分类
         Map<Long, String> categoryNames = categoryService.idNameMap();
+        // 将实体转换为 VO，并补充对应的分类名称
         List<PackageVo> list = p.getRecords().stream()
                 .map(e -> toVO(e, categoryNames.get(e.getCategoryId())))
                 .toList();
 
+        // 封装为统一的分页返回结构(总数 + 当前页列表)
         return RPage.of(p.getTotal(), list);
     }
     public PackageVo detail(Long id) {
