@@ -85,9 +85,9 @@ public class SmsCodeService {
         }
     }
 
-    private static String codeKey(String t)     { return "sms:code:" + t; }
-    private static String attemptsKey(String t) { return "sms:attempts:" + t; }
-    private static String cooldownKey(String t) { return "sms:cooldown:" + t; }
+    private static String codeKey(String t)     { return "sms:code:" + t; }//验证码
+    private static String attemptsKey(String t) { return "sms:attempts:" + t; }//错误次数
+    private static String cooldownKey(String t) { return "sms:cooldown:" + t; }//发送限频
 
     private static String normalize(String target) {
         if (!StringUtils.hasText(target)) {
