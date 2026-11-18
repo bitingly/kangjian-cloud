@@ -44,6 +44,8 @@
                 </el-button>
               </div>
             </el-form-item>
+            <!-- ★ 验证码已发送后的提醒(邮件是异步发的,失败时用户看不到报错,靠这句兜底) -->
+            <p v-if="retryHint" class="hint">{{ retryHint }}</p>
             <el-form-item label="密码">
               <el-input v-model="regForm.password" type="password" size="large"
                         placeholder="6~20 位密码" show-password />
@@ -79,6 +81,8 @@ const user = useUserStore()
 const tab = ref('login')
 const loading = ref(false)
 const counting = ref(0)
+/** 后端返回的重发提醒(异步发信失败时用户看不到报错,靠它兜底) */
+const retryHint = ref('')
 
 const loginForm = reactive({ account: '', password: '' })
 const regForm = reactive({
@@ -114,6 +118,7 @@ function onSendCode() {
   const email = regForm.email.trim()
   if (!EMAIL_RE.test(email)) return ElMessage.warning('请输入正确的邮箱')
 
+  retryHint.value = ''
   sendCode(email).then((data) => {
     if (data && data.mockCode) {
       // 开发模式:后端没配 SMTP,直接把码回显并自动填上
@@ -122,6 +127,8 @@ function onSendCode() {
     } else {
       ElMessage.success((data && data.tip) || '验证码已发送到邮箱,请查收')
     }
+    // ★ 显示后端给的"未收到怎么办"提示
+    retryHint.value = (data && data.retryHint) || ''
     counting.value = 60
     const t = setInterval(() => {
       counting.value -= 1
@@ -204,6 +211,14 @@ async function onRegister() {
 }
 .code-row .el-input {
   flex: 1;
+}
+/* ★ 验证码提醒:橙色小字,紧跟验证码输入行 */
+.hint {
+  margin: -8px 0 14px;
+  padding-left: 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #e6a23c;
 }
 .submit {
   width: 100%;
