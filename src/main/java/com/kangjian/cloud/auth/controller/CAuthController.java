@@ -45,7 +45,8 @@ public class CAuthController {
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("tip", mailed ? "验证码已发送到邮箱,5 分钟内有效"
-                               : "验证码已生成(开发环境)");
+                : "验证码已生成(开发环境)");
+        data.put("retryHint", "若 1 分钟内未收到,请检查垃圾邮件或重新获取");   // ← 新增
         if (returnMockCode && !mailed) {
             data.put("mockCode", code);
         }

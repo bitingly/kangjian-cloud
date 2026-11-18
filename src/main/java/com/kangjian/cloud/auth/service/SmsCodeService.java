@@ -4,15 +4,11 @@ import com.kangjian.cloud.common.exception.BizException;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -63,7 +59,8 @@ public class SmsCodeService {
     }
 
     private final StringRedisTemplate redis;
-    private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    /** 异步发信(独立 Bean,保证 @Async 代理生效) */
+    private final MailService mailService;
     private final Environment environment;
 
     @Value("${kj.sms.ttl-seconds:300}")
@@ -113,16 +110,21 @@ public class SmsCodeService {
             redis.opsForValue().set(codeKey(target), code, Duration.ofSeconds(ttlSeconds));
             redis.delete(attemptsKey(target));
 
-            boolean mailed = trySendMail(target, code);
-            if (mailEnabled() && !mailed) {
-                throw new BizException("验证码发送失败,请稍后重试");
-            }
-            if (mailEnabled()) {
-                log.info("[验证码] 已发送至 {} ,有效期 {} 秒", mask(target), ttlSeconds);
+            if (mailService.enabled()) {
+                mailService.sendCode(target, code).whenComplete((ok, ex) -> {
+                    // ★ 这个回调跑在 mail-* 线程里,不阻塞用户请求
+                    if (!Boolean.TRUE.equals(ok)) {
+                        // 发信失败:回滚限频和验证码,让用户能【立刻重发】
+                        redis.delete(cooldownKey(target));
+                        redis.delete(codeKey(target));
+                        log.warn("[验证码] 邮件发送失败,已回滚限频 target={}", mask(target));
+                    }
+                });
             } else {
                 log.info("[验证码] target={} code={} 有效期={}秒(未配置 SMTP,开发模式)",
                         target, code, ttlSeconds);
             }
+
             return code;
         } catch (RuntimeException e) {
             redis.delete(cooldownKey(target));
@@ -157,27 +159,7 @@ public class SmsCodeService {
         return StringUtils.hasText(smtpUser);
     }
 
-    private boolean trySendMail(String target, String code) {
-        if (!mailEnabled()) {
-            return false;
-        }
-        JavaMailSender sender = mailSenderProvider.getIfAvailable();
-        if (sender == null) {
-            return false;
-        }
-        try {
-            SimpleMailMessage msg = new SimpleMailMessage();
-            msg.setFrom(smtpUser);
-            msg.setTo(target);
-            msg.setSubject("【康检云】注册验证码");
-            msg.setText("您的验证码是:" + code + ",5 分钟内有效。\n如非本人操作请忽略本邮件。");
-            sender.send(msg);
-            return true;
-        } catch (MailException e) {
-            log.error("[验证码] 邮件发送失败 target={}", mask(target), e);
-            return false;
-        }
-    }
+
 
     private static String mask(String email) {
         int at = email.indexOf('@');
