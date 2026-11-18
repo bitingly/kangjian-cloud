@@ -1,0 +1,168 @@
+<template>
+  <div class="kj-container">
+    <h1 class="kj-page-title">我的订单</h1>
+    <p class="kj-page-sub">订单状态:待支付 → 已支付 → 已预约 / 已完成</p>
+
+    <div class="kj-card">
+      <div class="kj-card-head">
+        <el-radio-group v-model="status" size="small" @change="load">
+          <el-radio-button label="">全部</el-radio-button>
+          <el-radio-button label="待支付">待支付</el-radio-button>
+          <el-radio-button label="已支付">已支付</el-radio-button>
+          <el-radio-button label="已预约">已预约</el-radio-button>
+          <el-radio-button label="已完成">已完成</el-radio-button>
+        </el-radio-group>
+        <el-button text type="primary" @click="$router.push('/packages')">继续选购</el-button>
+      </div>
+
+      <div v-loading="loading">
+        <el-table v-if="list.length" :data="list">
+          <el-table-column prop="orderNo" label="订单号" width="190">
+            <template #default="{ row }">
+              <router-link :to="`/orders/${row.orderNo}`" class="kj-mono">{{ row.orderNo }}</router-link>
+            </template>
+          </el-table-column>
+          <el-table-column label="套餐" min-width="200">
+            <template #default="{ row }">
+              <span v-for="p in row.packageList" :key="p.name">{{ p.name }}(×{{ p.quantity }})</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="金额" width="120">
+            <template #default="{ row }">
+              <span class="kj-price" style="font-size: 15px">¥{{ row.amount }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag :type="statusType(row.status)" effect="light">{{ row.status }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="createTime" label="下单时间" width="170" />
+          <el-table-column label="操作" width="230" fixed="right">
+            <template #default="{ row }">
+              <el-button text type="primary" size="small" @click="$router.push(`/orders/${row.orderNo}`)">详情</el-button>
+              <el-button
+                v-if="row.status === '待支付'"
+                type="primary"
+                size="small"
+                @click="$router.push(`/pay/${row.orderNo}`)"
+              >去支付</el-button>
+              <el-button
+                v-if="row.status === '已支付'"
+                type="success"
+                size="small"
+                @click="onAppoint(row)"
+              >去约号</el-button>
+              <el-button
+                v-if="row.status === '已预约'"
+                text
+                type="primary"
+                size="small"
+                @click="$router.push('/appointments')"
+              >查看预约</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-else description="还没有订单" class="kj-empty" />
+      </div>
+    </div>
+
+    <!-- 约号弹窗 -->
+    <el-dialog v-model="dlg.visible" title="约号" width="520px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="号源由 Redis Lua 预扣 + MySQL 乐观锁保证不超卖"
+        description="100 个并发抢 10 个号,成功数正好 10,数据库里不会出现负库存"
+        style="margin-bottom: 14px"
+      />
+      <el-form label-width="80px">
+        <el-form-item label="日期">
+          <el-date-picker v-model="dlg.date" type="date" value-format="YYYY-MM-DD" @change="loadSlots" />
+        </el-form-item>
+        <el-form-item label="时段">
+          <el-select v-model="dlg.slot" placeholder="选择时段" style="width: 100%">
+            <el-option
+              v-for="s in slots"
+              :key="s.id"
+              :label="`${s.timeSlot}(剩余 ${s.capacity - s.booked})`"
+              :value="s.timeSlot"
+              :disabled="s.booked >= s.capacity"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="dlg.loading" @click="doAppoint">确认约号</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElNotification } from 'element-plus'
+import { listOrders } from '@/api/order'
+import { listSchedules } from '@/api/package'
+import { createAppointment } from '@/api/appointment'
+import { statusType } from '@/utils/format'
+
+const router = useRouter()
+const loading = ref(false)
+const list = ref([])
+const status = ref('')
+
+const slots = ref([])
+const dlg = reactive({ visible: false, loading: false, order: null, date: '', slot: '' })
+
+async function load() {
+  loading.value = true
+  try {
+    const res = await listOrders({ status: status.value })
+    list.value = res.list || []
+  } finally {
+    loading.value = false
+  }
+}
+
+function onAppoint(row) {
+  dlg.order = row
+  dlg.date = row.appointmentDate || new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  dlg.slot = ''
+  dlg.visible = true
+  loadSlots()
+}
+
+async function loadSlots() {
+  if (!dlg.date) return
+  slots.value = await listSchedules({ packageId: 1, date: dlg.date })
+  dlg.slot = ''
+}
+
+async function doAppoint() {
+  if (!dlg.slot) return ElMessage.warning('请选择时段')
+  dlg.loading = true
+  try {
+    const appt = await createAppointment({
+      orderNo: dlg.order.orderNo,
+      date: dlg.date,
+      timeSlot: dlg.slot,
+    })
+    dlg.visible = false
+    ElNotification.success({
+      title: '约号成功',
+      message: `签到码:${appt.checkinCode},请按预约时间到店`,
+      duration: 5000,
+    })
+    load()
+    router.push('/appointments')
+  } finally {
+    dlg.loading = false
+  }
+}
+
+onMounted(load)
+</script>
