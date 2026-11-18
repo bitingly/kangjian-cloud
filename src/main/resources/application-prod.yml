@@ -1,0 +1,31 @@
+# 生产环境:所有密钥由环境变量注入
+logging:
+  level:
+    root: info
+    com.kangjian.cloud: info
+  file:
+    name: ${LOG_PATH:/var/log/kangjian/cloud-server.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 100MB
+      max-history: 30
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+kj:
+  sms:
+    return-mock-code: false
+
+server:
+  tomcat:
+    max-threads: 200
+    accept-count: 100
+    max-connections: 8192
