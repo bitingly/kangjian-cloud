@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.dto.CartAddDTO;
 import com.kangjian.cloud.order.entity.CartEntity;
-import com.kangjian.cloud.order.mapper.CartMapper;
+import com.kangjian.cloud.order.mapper.CartAddMapper;
 import com.kangjian.cloud.order.vo.CartVO;
 import com.kangjian.cloud.product.entity.PackageEntity;
 import com.kangjian.cloud.product.mapper.PackageMapper;
@@ -14,9 +14,9 @@ import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
-public class CartService {
+public class CartAddService {
 
-    private final CartMapper cartMapper;
+    private final CartAddMapper cartAddMapper;
     private final PackageMapper packageMapper;
 
     /**
@@ -60,11 +60,11 @@ public class CartService {
         cartEntity.setChecked(1);
 
         // INSERT ... ON DUPLICATE KEY UPDATE quantity = quantity + delta
-        cartMapper.addCart(cartEntity);
+        cartAddMapper.addCart(cartEntity);
 
         // 回查：唯一索引保证这里只会有 0 或 1 行，
         // 拿到累加后的真实数量、真实主键和真实 store_id。
-        CartEntity saved = cartMapper.selectOne(new LambdaQueryWrapper<CartEntity>()
+        CartEntity saved = cartAddMapper.selectOne(new LambdaQueryWrapper<CartEntity>()
                 .eq(CartEntity::getCustomerId, userId)
                 .eq(CartEntity::getPackageId, packageId)
                 .eq(CartEntity::getStoreId, storeId));
