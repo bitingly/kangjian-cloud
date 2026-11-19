@@ -14,8 +14,11 @@ public class BizException extends RuntimeException {
         this.code = RCode.BAD_REQUEST.getCode();
     }
 
-    public BizException(RCode rc) {
-        super(rc.getMsg());
-        this.code = rc.getCode();
+    public BizException(int code) {
+        this.code = RCode.BAD_REQUEST.getCode();
+    }
+    public BizException(int code, String msg) {
+        super(msg);
+        this.code = RCode.BAD_REQUEST.getCode();
     }
 }
