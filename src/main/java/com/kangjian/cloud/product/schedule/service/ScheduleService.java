@@ -4,11 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.vo.ScheduleDateVo;
 import com.kangjian.cloud.product.schedule.vo.ScheduleVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 
@@ -38,6 +40,33 @@ public class ScheduleService {
             return Collections.emptyList();
         }
         return e.stream().map(ScheduleService::toVo).toList();
+    }
+    /** 日期范围号源摘要(结算页 14 天号源条) */
+    public List<ScheduleDateVo> listDailyRemaining(Long packageId, Long storeId,
+                                                   LocalDate from, LocalDate to) {
+        if (packageId == null) {
+            throw new BizException("请先选择体检套餐");
+        }
+        if (from == null || to == null) {
+            throw new BizException("请选择日期范围");
+        }
+        if (from.isAfter(to)) {
+            throw new BizException("开始日期不能晚于结束日期");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 30) {
+            throw new BizException("请选择 31 天以内的日期范围");
+        }
+
+        List<ScheduleDateVo> list = scheduleMapper.selectDailyRemaining(packageId, storeId, from, to);
+        if (list == null || list.isEmpty()) {
+            return Collections.emptyList();
+        }
+        for (ScheduleDateVo v : list) {
+            int remaining = v.getRemaining() == null ? 0 : v.getRemaining();
+            v.setRemaining(remaining);
+            v.setAvailable(remaining > 0);        // ★ 展示逻辑在 Java
+        }
+        return list;
     }
     /**
      * Entity -> Vo。
