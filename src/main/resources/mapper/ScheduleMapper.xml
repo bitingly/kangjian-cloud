@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.kangjian.cloud.product.schedule.mapper.ScheduleMapper">
+    <select id="selectDailyRemaining" resultType="com.kangjian.cloud.product.schedule.vo.ScheduleDateVo">
+        SELECT exam_date              AS `date`,
+        SUM(capacity - booked) AS remaining
+        FROM pms_schedule
+        WHERE package_id = #{packageId}
+        AND status = 1
+        AND exam_date BETWEEN #{from} AND #{to}
+        <if test="storeId != null">
+            AND store_id = #{storeId}
+        </if>
+        GROUP BY exam_date
+        ORDER BY exam_date
+    </select>
+
+</mapper>

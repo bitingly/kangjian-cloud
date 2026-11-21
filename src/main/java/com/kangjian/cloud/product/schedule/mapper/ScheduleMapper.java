@@ -2,6 +2,16 @@ package com.kangjian.cloud.product.schedule.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
+import com.kangjian.cloud.product.schedule.vo.ScheduleDateVo;
+import org.apache.ibatis.annotations.Param;
+
+import java.time.LocalDate;
+import java.util.List;
 
 public interface ScheduleMapper extends BaseMapper<ScheduleEntity> {
+        /** 按套餐/门店/日期范围,汇总每天剩余号数(一条 GROUP BY,不查明细) */
+        List<ScheduleDateVo> selectDailyRemaining(@Param("packageId") Long packageId,
+                                                  @Param("storeId") Long storeId,
+                                                  @Param("from") LocalDate from,
+                                                  @Param("to") LocalDate to);
 }
