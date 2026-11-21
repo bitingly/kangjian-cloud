@@ -61,7 +61,7 @@ public class CartController {
     @Operation(summary = "修改购物车项(数量/勾选)")
     @PutMapping("/cart/{id}")
     public R<Void> updateCart(@PathVariable Long id, @Valid @RequestBody CartUpdateDTO dto) {
-
+        cartUpdateService.update(id, dto);
         return R.ok();
     }
 
