@@ -85,9 +85,13 @@ const cart = useCartStore()
 const router = useRouter()
 
 async function onRemove(row) {
-  await ElMessageBox.confirm(`确定删除「${row.name}」?`, '提示', { type: 'warning' })
-  await cart.remove(row.id)
-  ElMessage.success('已删除')
+  try {
+    await ElMessageBox.confirm(`确定删除「${row.name}」?`, '提示', { type: 'warning' })
+  } catch {
+    return // 用户点了取消
+  }
+  const ok = await cart.remove(row.id)
+  if (ok) ElMessage.success('已删除')
 }
 
 function onCheckout() {

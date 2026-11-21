@@ -86,16 +86,28 @@ function requireLogin() {
   return false
 }
 
+const adding = ref(false)
+
 async function onAddCart() {
-  if (!requireLogin()) return
-  await cart.add(pkg.value.id)
-  ElMessage.success('已加入购物车')
+  if (!requireLogin() || adding.value) return
+  adding.value = true
+  try {
+    const ok = await cart.add(pkg.value.id)
+    if (ok) ElMessage.success('已加入购物车')
+  } finally {
+    adding.value = false
+  }
 }
 
 async function onBuyNow() {
-  if (!requireLogin()) return
-  await cart.add(pkg.value.id)
-  router.push('/cart')
+  if (!requireLogin() || adding.value) return
+  adding.value = true
+  try {
+    const ok = await cart.add(pkg.value.id)
+    if (ok) router.push('/cart')
+  } finally {
+    adding.value = false
+  }
 }
 
 onMounted(async () => {
