@@ -6,8 +6,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -40,10 +43,31 @@ public class GlobalExceptionHandler {
         return R.fail(RCode.BAD_REQUEST.getCode(), msg);
     }
 
+
     /** ④ 兜底:任何没被上面接住的异常 */
     @ExceptionHandler(Exception.class)
     public R<Void> handleException(Exception e) {
         log.error("系统异常", e);   // ★ 完整堆栈只进日志
         return R.fail(RCode.INTERNAL_ERROR.getCode(), "服务器开小差了,请稍后再试");
+    }
+    /** ⑤ 缺少必填参数 —— 兜底:技术细节进日志,人话返回前端 */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public R<Void> handleMissingParam(MissingServletRequestParameterException e) {
+        log.warn("缺少请求参数: {})", e.getParameterName());   // ← 开发看
+        return R.fail(RCode.BAD_REQUEST.getCode(), "请求参数不完整,请刷新页面后重试");      // ← 用户看
+    }
+
+    /** ⑥ 参数格式错误(如 date=2026-13-99) */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public R<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("参数格式错误: {} = {}", e.getName(), e.getValue());                     // ← 开发看
+        return R.fail(RCode.BAD_REQUEST.getCode(), "填写的信息格式不正确,请检查后重试");    // ← 用户看
+    }
+
+    /** ⑦ 接口不存在 —— 用户不该看到"404 路由"这种词 */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public R<Void> handleNoResource(NoResourceFoundException e) {
+        log.warn("接口不存在: {}", e.getResourcePath());                                  // ← 开发看
+        return R.fail(404, "该功能暂未开放,请稍后再试");                                   // ← 用户看
     }
 }
