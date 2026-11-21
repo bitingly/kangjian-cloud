@@ -48,9 +48,26 @@ public class CartAddService {
         }
 
         // 门店兜底成 0（待定门店）。
+        Long storeId = cartAddDTO.getStoreId() == null ? 0L : cartAddDTO.getStoreId();
+
+        // 加购前查一下已有多少
+        CartEntity exist = cartAddMapper.selectOne(new LambdaQueryWrapper<CartEntity>()
+                .eq(CartEntity::getCustomerId, userId)
+                .eq(CartEntity::getPackageId, packageId)
+                .eq(CartEntity::getStoreId, storeId)
+                .last("limit 1"));
+
+// ★ 判 null 再取
+        int current = (exist == null) ? 0 : exist.getQuantity();
+
+        if (current + delta > 10) {
+            throw new BizException("最多购买 10 份,购物车已有 " + current + " 份");
+        }
+
+
         // ★ 查询和插入必须用同一个值：store_id 为 NULL 时唯一索引不生效，
         //   而且查询条件若按 null 跳过，会命中多行或多门店记录。
-        Long storeId = cartAddDTO.getStoreId() == null ? 0L : cartAddDTO.getStoreId();
+
 
         CartEntity cartEntity = new CartEntity();
         cartEntity.setCustomerId(userId);

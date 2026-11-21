@@ -23,6 +23,7 @@ public class CartUpdateService {
         if (dto.getQuantity() != null && (dto.getQuantity() < 1 || dto.getQuantity() > 10)) {
             throw new BizException("数量必须为 1 到 10 份");
         }
+
         CartEntity cartEntity = cartUpdateMapper.selectOne(new LambdaQueryWrapper<CartEntity>()
                 .eq(CartEntity::getId, id)
                 .eq(CartEntity::getCustomerId, customerId));
