@@ -1,4 +1,4 @@
-package com.kangjian.cloud.order.vo;
+package com.kangjian.cloud.cart.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;

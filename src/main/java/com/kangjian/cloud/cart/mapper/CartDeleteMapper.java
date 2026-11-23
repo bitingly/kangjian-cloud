@@ -1,7 +1,7 @@
-package com.kangjian.cloud.order.mapper;
+package com.kangjian.cloud.cart.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.kangjian.cloud.order.entity.CartEntity;
+import com.kangjian.cloud.cart.entity.CartEntity;
 
 /**
  * 购物车删除。

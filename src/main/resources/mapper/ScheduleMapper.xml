@@ -17,4 +17,17 @@
         ORDER BY exam_date
     </select>
 
+    <!--
+      下单扣号源:一条条件更新完成"判断余量 + 扣减"。
+      WHERE booked + count <= capacity 是关键:并发下也不会超卖。
+      更新 0 行 = 余量不够 / 停诊 / 排期不存在 -> 上层抛异常,事务回滚。
+    -->
+    <update id="book">
+        UPDATE pms_schedule
+           SET booked = booked + #{count}
+         WHERE id = #{id}
+           AND status = 1
+           AND booked + #{count} &lt;= capacity
+    </update>
+
 </mapper>

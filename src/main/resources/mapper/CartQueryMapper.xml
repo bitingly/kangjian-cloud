@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.kangjian.cloud.order.mapper.CartQueryMapper">
+<mapper namespace="com.kangjian.cloud.cart.mapper.CartQueryMapper">
     <!--
         购物车列表(一条 LEFT JOIN 出套餐信息)。
         ★ 兜底全部写在 SQL 里,一共 4 处 —— 因为 LEFT JOIN 在"套餐被删/下架"时会给出 NULL:
@@ -13,7 +13,7 @@
         ★ IF(条件, A, B):条件为 NULL 时也走 B,所以不会被 NULL 传染
         ★ NULLIF(x,'') :空字符串也当成 NULL,交给 COALESCE 兜底
       -->
-    <select id="selectCartWithPackage" resultType="com.kangjian.cloud.order.vo.CartVO">
+    <select id="selectCartWithPackage" resultType="com.kangjian.cloud.cart.vo.CartVO">
         SELECT c.id,
         c.package_id                                    AS packageId,
         c.quantity,
