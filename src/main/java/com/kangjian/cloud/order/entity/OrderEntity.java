@@ -1,0 +1,80 @@
+package com.kangjian.cloud.order.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.kangjian.cloud.common.entity.BaseEntity;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/**
+ * 订单(oms_order)。
+ *
+ * ★ 继承 BaseEntity:create_time / update_time / deleted 都在父类里
+ *   (deleted 有 @TableLogic,所以订单是【逻辑删除】—— 交易凭证不能物理删)
+ * ★ id 必须自己声明 —— BaseEntity 里没有 id
+ * ★ idempotent_key 上有唯一索引 uk_order_idem,是防重复下单的最后一道关
+ */
+@Data
+@TableName("oms_order")
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class OrderEntity extends BaseEntity {
+
+    @TableId(type = IdType.AUTO)
+    private Long id;
+
+    /** 订单号,如 KJ20261124000001(唯一索引 uk_order_no) */
+    private String orderNo;
+
+    /** 下单用户 */
+    private Long customerId;
+
+    /** 体检门店 */
+    private Long storeId;
+
+    /** 原价合计 */
+    private BigDecimal totalAmount;
+
+    /** 优惠合计 */
+    private BigDecimal discountAmount;
+
+    /** 应付金额 = totalAmount - discountAmount */
+    private BigDecimal payAmount;
+
+    /** 使用的优惠券(可空) */
+    private Long couponId;
+
+    /** 0待支付 1已支付待约号 2已预约待体检 3已完成 4已取消 5退款中 */
+    private Integer status;
+
+    /** 0待支付 1支付成功 2已退款 */
+    private Integer payStatus;
+
+    /** 支付渠道:mock / alipay / wx */
+    private String payChannel;
+
+    /** 支付平台交易号 */
+    private String tradeNo;
+
+    /** 支付时间 */
+    private LocalDateTime payTime;
+
+    /** 支付超时时间(下单时设为 now+30 分钟) */
+    private LocalDateTime expireTime;
+
+    /** 取消原因 */
+    private String cancelReason;
+
+    /** 备注 */
+    private String remark;
+
+    /** 幂等键(前端进入结算页生成一次,重复提交时复用) */
+    private String idempotentKey;
+}
