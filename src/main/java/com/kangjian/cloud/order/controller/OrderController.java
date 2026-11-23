@@ -3,15 +3,24 @@ package com.kangjian.cloud.order.controller;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.order.dto.OrderCreateDTO;
 import com.kangjian.cloud.order.service.OrderCreateService;
+import com.kangjian.cloud.order.service.OrderPayService;
+import com.kangjian.cloud.order.service.OrderQueryService;
+import com.kangjian.cloud.order.vo.OrderDetailVO;
+import com.kangjian.cloud.order.vo.OrderListVO;
 import com.kangjian.cloud.order.vo.OrderVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /** C 端订单(需要登录) */
 @RestController
@@ -21,11 +30,35 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderController {
 
     private final OrderCreateService orderCreateService;
+    private final OrderQueryService orderQueryService;
+    private final OrderPayService orderPayService;
 
     /** 提交订单:按购物车勾选项生成,商品和金额都由后端决定 */
     @Operation(summary = "提交订单")
     @PostMapping("/orders")
     public R<OrderVO> create(@Valid @RequestBody OrderCreateDTO dto) {
         return R.ok(orderCreateService.createOrder(dto));
+    }
+
+    /** 我的订单列表(可按状态过滤,status 传中文或数字都行) */
+    @Operation(summary = "我的订单")
+    @GetMapping("/orders")
+    public R<List<OrderListVO>> list(@RequestParam(required = false) String status) {
+        return R.ok(orderQueryService.list(status));
+    }
+
+    /** 订单详情(含明细) */
+    @Operation(summary = "订单详情")
+    @GetMapping("/orders/{orderNo}")
+    public R<OrderDetailVO> detail(@PathVariable String orderNo) {
+        return R.ok(orderQueryService.detail(orderNo));
+    }
+
+    /** 模拟支付 */
+    @Operation(summary = "模拟支付")
+    @PostMapping("/pay/{orderNo}")
+    public R<Void> pay(@PathVariable String orderNo) {
+        orderPayService.pay(orderNo);
+        return R.ok();
     }
 }
