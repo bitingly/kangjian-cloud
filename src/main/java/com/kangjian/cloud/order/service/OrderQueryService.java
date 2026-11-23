@@ -2,6 +2,7 @@ package com.kangjian.cloud.order.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.common.result.RPage;
 import com.kangjian.cloud.customer.entity.CustomerEntity;
 import com.kangjian.cloud.customer.mapper.CustomerMapper;
 import com.kangjian.cloud.order.entity.OrderEntity;
@@ -22,6 +23,7 @@ import org.springframework.util.StringUtils;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -36,8 +38,11 @@ public class OrderQueryService {
     private final StoreMapper storeMapper;
     private final CustomerMapper customerMapper;
 
-    /** 我的订单列表(可按状态中文或数字过滤) */
-    public List<OrderListVO> list(String statusParam) {
+    /**
+     * 我的订单列表(可按状态中文或数字过滤)。
+     * ★ 返回 RPage —— 前端拿的是 res.list(以后加分页就填真 total)
+     */
+    public RPage<OrderListVO> list(String statusParam) {
         Long customerId = UserContext.getUserId();
 
         LambdaQueryWrapper<OrderEntity> wrapper = new LambdaQueryWrapper<OrderEntity>()
@@ -51,17 +56,27 @@ public class OrderQueryService {
 
         List<OrderEntity> orders = orderMapper.selectList(wrapper);
         if (orders.isEmpty()) {
-            return Collections.emptyList();
+            return RPage.of(0, Collections.emptyList());
         }
 
-        // 批量查门店名,避免 N+1
+        // 批量查门店名(避免 N+1)
         Set<Long> storeIds = orders.stream().map(OrderEntity::getStoreId)
-                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+                .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, String> storeNameMap = storeIds.isEmpty() ? Collections.emptyMap()
                 : storeMapper.selectBatchIds(storeIds).stream()
                         .collect(Collectors.toMap(StoreEntity::getId, StoreEntity::getName));
 
-        return orders.stream()
+        // 批量查明细,按 orderId 分组(避免每单一次查询)
+        List<Long> orderIds = orders.stream().map(OrderEntity::getId).toList();
+        Map<Long, List<OrderItemVO>> itemsByOrder = orderItemMapper.selectList(
+                        new LambdaQueryWrapper<OrderItemEntity>()
+                                .in(OrderItemEntity::getOrderId, orderIds)
+                                .orderByAsc(OrderItemEntity::getId))
+                .stream()
+                .collect(Collectors.groupingBy(OrderItemEntity::getOrderId,
+                        Collectors.mapping(OrderQueryService::toItemVO, Collectors.toList())));
+
+        List<OrderListVO> list = orders.stream()
                 .map(o -> OrderListVO.builder()
                         .orderNo(o.getOrderNo())
                         .status(statusText(o.getStatus()))
@@ -69,8 +84,11 @@ public class OrderQueryService {
                         .createTime(o.getCreateTime())
                         .amount(o.getPayAmount())
                         .storeName(storeNameMap.get(o.getStoreId()))
+                        .packageList(itemsByOrder.getOrDefault(o.getId(), Collections.emptyList()))
                         .build())
                 .toList();
+
+        return RPage.of(list.size(), list);
     }
 
     /** 订单详情(★ 必须同时带 orderNo 和 customerId) */
@@ -86,20 +104,11 @@ public class OrderQueryService {
             throw new BizException("订单不存在");
         }
 
-        List<OrderItemEntity> items = orderItemMapper.selectList(
-                new LambdaQueryWrapper<OrderItemEntity>()
-                        .eq(OrderItemEntity::getOrderId, order.getId())
-                        .orderByAsc(OrderItemEntity::getId));
-
-        List<OrderItemVO> packageList = items.stream()
-                .map(i -> OrderItemVO.builder()
-                        .packageId(i.getPackageId())
-                        .name(i.getPackageName())
-                        .price(i.getSubPrice())
-                        .quantity(i.getQuantity())
-                        .amount(i.getAmount())
-                        .build())
-                .toList();
+        List<OrderItemVO> packageList = orderItemMapper.selectList(
+                        new LambdaQueryWrapper<OrderItemEntity>()
+                                .eq(OrderItemEntity::getOrderId, order.getId())
+                                .orderByAsc(OrderItemEntity::getId))
+                .stream().map(OrderQueryService::toItemVO).toList();
 
         StoreEntity store = order.getStoreId() == null ? null : storeMapper.selectById(order.getStoreId());
         CustomerEntity customer = customerMapper.selectById(customerId);
@@ -112,11 +121,22 @@ public class OrderQueryService {
                 .expireTime(order.getExpireTime())
                 .customerName(customerName(customer))
                 .storeName(store == null ? null : store.getName())
-                .appointmentDate(null)      // v1 订单表未存时段
+                .appointmentDate(null)      // v1 订单表未存时段,预约模块做完再补
                 .appointmentSlot(null)
                 .amount(order.getPayAmount())
                 .discount(order.getDiscountAmount())
                 .packageList(packageList)
+                .build();
+    }
+
+    /** 明细转前端字段:package_name→name, sub_price→price */
+    private static OrderItemVO toItemVO(OrderItemEntity i) {
+        return OrderItemVO.builder()
+                .packageId(i.getPackageId())
+                .name(i.getPackageName())
+                .price(i.getSubPrice())
+                .quantity(i.getQuantity())
+                .amount(i.getAmount())
                 .build();
     }
 

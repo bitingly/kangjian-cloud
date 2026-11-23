@@ -1,6 +1,7 @@
 package com.kangjian.cloud.order.controller;
 
 import com.kangjian.cloud.common.result.R;
+import com.kangjian.cloud.common.result.RPage;
 import com.kangjian.cloud.order.dto.OrderCreateDTO;
 import com.kangjian.cloud.order.service.OrderCreateService;
 import com.kangjian.cloud.order.service.OrderPayService;
@@ -43,7 +44,7 @@ public class OrderController {
     /** 我的订单列表(可按状态过滤,status 传中文或数字都行) */
     @Operation(summary = "我的订单")
     @GetMapping("/orders")
-    public R<List<OrderListVO>> list(@RequestParam(required = false) String status) {
+    public R<RPage<OrderListVO>> list(@RequestParam(required = false) String status) {
         return R.ok(orderQueryService.list(status));
     }
 
