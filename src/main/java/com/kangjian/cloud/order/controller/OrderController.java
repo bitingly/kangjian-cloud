@@ -4,7 +4,6 @@ import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RPage;
 import com.kangjian.cloud.order.dto.OrderCreateDTO;
 import com.kangjian.cloud.order.service.OrderCreateService;
-import com.kangjian.cloud.order.service.OrderPayService;
 import com.kangjian.cloud.order.service.OrderQueryService;
 import com.kangjian.cloud.order.vo.OrderDetailVO;
 import com.kangjian.cloud.order.vo.OrderListVO;
@@ -32,7 +31,6 @@ public class OrderController {
 
     private final OrderCreateService orderCreateService;
     private final OrderQueryService orderQueryService;
-    private final OrderPayService orderPayService;
 
     /** 提交订单:按购物车勾选项生成,商品和金额都由后端决定 */
     @Operation(summary = "提交订单")
@@ -53,13 +51,5 @@ public class OrderController {
     @GetMapping("/orders/{orderNo}")
     public R<OrderDetailVO> detail(@PathVariable String orderNo) {
         return R.ok(orderQueryService.detail(orderNo));
-    }
-
-    /** 模拟支付 */
-    @Operation(summary = "模拟支付")
-    @PostMapping("/pay/{orderNo}")
-    public R<Void> pay(@PathVariable String orderNo) {
-        orderPayService.pay(orderNo);
-        return R.ok();
     }
 }
