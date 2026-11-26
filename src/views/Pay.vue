@@ -55,7 +55,7 @@
         </div>
 
         <p class="kj-muted" style="text-align: center; margin-top: 14px; font-size: 12px">
-          本页为模拟支付网关(教学演示),不涉及真实资金。回调幂等由后端 uk_trade_no 保证。
+          支付由支付宝沙箱处理,付款完成后自动返回。若未跳转请点「稍后支付」到订单页查看状态。
         </p>
       </div>
     </div>
@@ -88,11 +88,43 @@ async function load() {
 async function onPay() {
   paying.value = true
   try {
-    await payOrder(order.value.orderNo)
-    ElMessage.success('支付成功')
-    order.value.status = '已支付'
-    // 支付成功后去「我的订单」继续约号
-    setTimeout(() => router.push('/orders'), 700)
+    // ★ 支付接口返回的是 PayResult:告诉前端"接下来该做什么",不是一个 boolean
+    const res = await payOrder(order.value.orderNo)
+
+    // ① 支付宝电脑网站支付:后端给了一段自动提交的 <form>,要把它插进页面并提交
+    if (res?.type === 'FORM' && res.formHtml) {
+      const holder = document.createElement('div')
+      holder.innerHTML = res.formHtml
+      document.body.appendChild(holder)
+      const form = holder.querySelector('form')
+      if (form) {
+        // ★ innerHTML 插入的 <script> 不会执行,所以必须手动 submit
+        form.submit()
+      } else {
+        ElMessage.error('支付表单解析失败,请重试')
+      }
+      return
+    }
+
+    // ② 渠道直接给结果(mock 渠道走这条)
+    if (res?.type === 'DONE') {
+      if (res.success === false) {
+        ElMessage.error('支付失败,请重试')
+        return
+      }
+      ElMessage.success('支付成功')
+      order.value.status = '已支付'
+      setTimeout(() => router.push('/orders'), 700)
+      return
+    }
+
+    // ③ 跳转型渠道
+    if (res?.type === 'REDIRECT' && res.payUrl) {
+      window.location.href = res.payUrl
+      return
+    }
+
+    ElMessage.warning('支付结果未知,请稍后在订单页查看')
   } finally {
     paying.value = false
   }
