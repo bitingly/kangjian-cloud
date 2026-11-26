@@ -12,7 +12,9 @@ import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import lombok.extern.slf4j.Slf4j;
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class CartAddService {
 
@@ -34,18 +36,21 @@ public class CartAddService {
         Long packageId = cartAddDTO.getPackageId();
 
         PackageEntity packageEntity = packageMapper.selectById(packageId);
+
         if (packageEntity == null) {
             throw new BizException("套餐不存在");
         }
         if (!Integer.valueOf(1).equals(packageEntity.getStatus())) {
             throw new BizException("该套餐已下架");
         }
+        log.info("加入购物车套餐: {}", packageEntity);
 
         // 本次加购数量，前端不传默认 1
         int delta = cartAddDTO.getQuantity() == null ? 1 : cartAddDTO.getQuantity();
         if (delta <= 0) {
             throw new BizException("加购数量必须大于 0");
         }
+        log.info("加入购物车数量: {}", delta);
 
         // 门店兜底成 0（待定门店）。
         Long storeId = cartAddDTO.getStoreId() == null ? 0L : cartAddDTO.getStoreId();
@@ -56,6 +61,7 @@ public class CartAddService {
                 .eq(CartEntity::getPackageId, packageId)
                 .eq(CartEntity::getStoreId, storeId)
                 .last("limit 1"));
+        log.info("加入购物车已存在数量: {}", exist);
 
 // ★ 判 null 再取
         int current = (exist == null) ? 0 : exist.getQuantity();
@@ -63,6 +69,7 @@ public class CartAddService {
         if (current + delta > 10) {
             throw new BizException("最多购买 10 份,购物车已有 " + current + " 份");
         }
+        log.info("加入购物车当前数量: {}", current);
 
 
         // ★ 查询和插入必须用同一个值：store_id 为 NULL 时唯一索引不生效，
@@ -86,6 +93,7 @@ public class CartAddService {
                 .eq(CartEntity::getPackageId, packageId)
                 .eq(CartEntity::getStoreId, storeId));
 
+        log.info("加入购物车结果: {}", saved != null ? saved : cartEntity);
         return toVo(saved != null ? saved : cartEntity, packageEntity);
     }
 

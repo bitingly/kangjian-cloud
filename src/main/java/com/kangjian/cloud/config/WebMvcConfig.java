@@ -24,6 +24,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/c/stores",            // 门店
                         "/api/c/auth/**",           // 发验证码 + 登录
                         "/api/admin/auth/**",       // MIS 登录
+                        // ★ 支付宝回调:服务端跳转/通知,没有也拿不到 JWT,必须放行
+                        "/api/c/pay/alipay/**",
                         "/error"
                 );
     }

@@ -12,7 +12,6 @@ import java.time.LocalDateTime;
 @TableName("oms_payment")
 public class PaymentEntity {
     @TableId(type = IdType.AUTO)
-
    private Long id;
     private String payNo;
     // 支付单号 P+时间戳
@@ -29,4 +28,6 @@ public class PaymentEntity {
     // LocalDateTime
     private String rawNotify;
     // 原始回调报文
+    private LocalDateTime createTime;
+    private LocalDateTime updateTime;
 }
