@@ -8,6 +8,9 @@ server:
 spring:
   application:
     name: kangjian-cloud-server
+  config:
+    # ★ 本地私有配置(放密钥用);文件不存在也不报错
+    import: optional:classpath:application-local.yml
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   lifecycle:
@@ -105,32 +108,19 @@ kj:
     max-fail: 5
     lock-minutes: 10
     ip-max-per-minute: 20
-
   # ---------- 支付 ----------
+  # ★ 密钥(app-id / private-key / alipay-public-key)不写这里!
+  #   放 application-local.yml(已 gitignore)或环境变量 KJ_PAY_ALIPAY_APP_ID 等
   pay:
-    # 当前使用的支付渠道:mock(本地联调) | alipay(支付宝沙箱)
+    # 当前渠道:mock(本地联调) | alipay(支付宝沙箱)
     channel: ${PAY_CHANNEL:alipay}
-
-    # 支付完成后跳回的前端页面(支付宝 return_url 处理完会 302 到这里)
+    # 支付完成后跳回的前端页面
     front-url: ${PAY_FRONT_URL:http://localhost:5173/orders}
-
-    # 支付单超时(分钟):超时未支付的订单由定时任务关单
+    # 支付单超时(分钟)
     timeout-minutes: ${PAY_TIMEOUT_MINUTES:30}
-
-    # 支付宝沙箱/正式环境配置
-    # ★ 私钥和公钥不要写死在文件里(会进 Git),用环境变量或 application-local.yml 注入
     alipay:
-      # 沙箱网关
       gateway-url: ${ALIPAY_GATEWAY:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
-      # 沙箱应用 APPID(开放平台 -> 控制台 -> 沙箱 -> APPID)
-      app-id: ${ALIPAY_APP_ID:9021000172662091}
-      # 应用私钥
-      private-key: ${ALIPAY_PRIVATE_KEY:REDACTED_OLD_ALIPAY_PRIVATE_KEY}
-      # 支付宝公钥
-      alipay-public-key: ${ALIPAY_PUBLIC_KEY:MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAivvrFX3w6vYnkijSqPn35DojTs7nql9mHkpEC1Z9aOsl8o0V1IWN6arvHzau1uxBZpf5V1av0cBZFOvLEg8cMoQR40AC5tuhA0GcTFx+saEwGG2qYp4356jU+F6s8VzPB6PYjydo9cS+SnCX4LL7PkvqcplfZi81t2jcPHOMJ0l4OZVEoV12sj1DmnbVzAwE2fNf+f18BmJHDs+eJfBVZVzYMIguFksrMr+HyPvcjg2zGPBk5fz1x51+BmkXC6qCB2ssvQ/COSsmSRPKcMpEB9Qd02SZprIsOKoJJrntYkJHacTM8Z3J9qskGVWpop8+0EkPdsic2TDz+NuL9n/wCwIDAQAB}
-      # 用户付完浏览器跳回的地址
       return-url: ${ALIPAY_RETURN_URL:http://127.0.0.1:8080/api/c/pay/alipay/return}
-      # 异步通知地址
       notify-url: ${ALIPAY_NOTIFY_URL:http://127.0.0.1:8080/api/c/pay/alipay/notify}
       charset: UTF-8
       sign-type: RSA2
