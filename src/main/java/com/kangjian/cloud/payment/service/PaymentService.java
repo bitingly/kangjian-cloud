@@ -1,0 +1,207 @@
+package com.kangjian.cloud.payment.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.order.entity.OrderEntity;
+import com.kangjian.cloud.order.entity.OrderItemEntity;
+import com.kangjian.cloud.order.mapper.OrderItemMapper;
+import com.kangjian.cloud.order.mapper.OrderMapper;
+import com.kangjian.cloud.payment.channel.PayContext;
+import com.kangjian.cloud.config.PayProperties;
+import com.kangjian.cloud.payment.channel.PayResult;
+import com.kangjian.cloud.payment.channel.PaymentChannel;
+import com.kangjian.cloud.payment.entity.PaymentEntity;
+import com.kangjian.cloud.payment.mapper.PaymentMapper;
+import com.kangjian.cloud.security.UserContext;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.util.concurrent.ThreadLocalRandom;
+
+import java.time.format.DateTimeFormatter;
+
+import java.time.LocalDateTime;
+
+import java.util.Map;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PaymentService {
+
+    /** 支付单号里的时间部分格式:yyyyMMddHHmmss */
+    private static final DateTimeFormatter PAY_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private final PaymentMapper paymentMapper;
+    private final OrderMapper orderMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final Map<String, PaymentChannel> channels;
+    private final PayProperties properties;
+
+    @Transactional(rollbackFor = Exception.class)
+    public PayResult pay(String orderNo) {
+        OrderEntity order = orderMapper.selectOne(new LambdaQueryWrapper<OrderEntity>()
+                .eq(OrderEntity::getCustomerId, UserContext.getUserId())
+                .eq(OrderEntity::getOrderNo, orderNo)
+                .last("limit 1"));
+        if (order == null) {
+            throw new BizException("订单不存在");
+        }
+        // ② 幂等:已支付直接返回"已完成"
+        if (Integer.valueOf(1).equals(order.getPayStatus())) {
+            return PayResult.done(true);        // ★ 渠道已经不需要了,直接给结果
+        }
+
+        // ③ 状态机
+        if (!Integer.valueOf(0).equals(order.getStatus())) {
+            throw new BizException("当前订单状态不能支付");
+        }
+        PayContext ctx = new PayContext();
+        ctx.setPayNo(nextPayNo());                       // 新生成支付单号
+        ctx.setAmount(order.getPayAmount());             // 从订单取
+        ctx.setSubject(findSubject(order));
+        ctx.setReturnUrl(properties.getAlipay().getReturnUrl());
+        ctx.setNotifyUrl(properties.getAlipay().getNotifyUrl());
+
+        // ④ 记录支付单
+        // 先落库
+        PaymentEntity payment = new PaymentEntity();
+        payment.setPayNo(ctx.getPayNo());
+        payment.setOrderId(order.getId());
+        payment.setOrderNo(order.getOrderNo());
+        payment.setChannel(properties.getChannel().toUpperCase());
+        payment.setAmount(order.getPayAmount());
+        payment.setStatus(0);                           // 0 待支付
+        paymentMapper.insert(payment);// 订单明细第一个套餐名
+        // ⑤ 调用支付渠道
+        PaymentChannel channel = channels.get(properties.getChannel());   // ★ 按配置选,mock / alipay
+        if (channel == null) {
+            throw new BizException("支付渠道未配置");
+        }
+        PayResult result = channel.prepay(ctx);
+        if (result.isDone()) {                                    // 渠道已直接给出结论(mock 就是这种)
+            if (!Boolean.TRUE.equals(result.getSuccess())) {       // 判空安全,别用 == true
+                throw new BizException("支付失败");
+            }
+            markPaid(ctx.getPayNo(), properties.getChannel().toUpperCase() + System.currentTimeMillis());
+            return PayResult.done(true);
+        }
+        return result;
+
+    }
+    /**
+     * 支付成功处理 —— 全项目【唯一】把订单改成"已支付"的地方。
+     *
+     *   它会被 3 个地方调用 —— ① Mock 渠道直接成功 ② return_url 主动查单成功 ③ 异步 notify
+     *   写三遍 = 迟早有一处漏改 ✗ 状态就脏了 ✗
+     *
+     * 幂等:
+     *   支付宝会重复通知同一个结果 ✓ 重复入账 = 重复记账 ✗ 所以进来先看支付单状态
+     *
+     */
+
+    /**
+     * 支付完成后确认结果(return_url / notify 都调它)。
+     *
+     * ★ 核心原则:【不信浏览器带回来的参数】✗
+     *   return_url 上的 trade_status=TRADE_SUCCESS 是可以手打的 ✗
+     *   所以这里必须【主动查单】,以支付宝服务端的答复为准 ✓
+     *
+     * 返回 true = 已支付(会顺带入账)
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean confirmPaid(String payNo, String tradeNoFromParam) {
+        if (!StringUtils.hasText(payNo)) {
+            log.warn("[支付] 回调缺少 out_trade_no");
+            return false;
+        }
+
+        PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
+                .eq(PaymentEntity::getPayNo, payNo)
+                .last("limit 1"));
+        if (payment == null) {
+            log.warn("[支付] 回调的支付单不存在 payNo={}", payNo);
+            return false;
+        }
+
+        // 已经入账过 → 幂等返回
+        if (Integer.valueOf(1).equals(payment.getStatus())) {
+            return true;
+        }
+
+        PaymentChannel channel = channels.get(properties.getChannel());
+        if (channel == null) {
+            log.error("[支付] 支付渠道未配置 channel={}", properties.getChannel());
+            return false;
+        }
+
+        // ★ 主动查单
+        boolean paid = channel.queryPaid(payNo);
+        if (!paid) {
+            log.warn("[支付] 查单未支付 payNo={}", payNo);
+            return false;
+        }
+
+        String tradeNo = StringUtils.hasText(tradeNoFromParam)
+                ? tradeNoFromParam
+                : "QUERY" + System.currentTimeMillis();
+        markPaid(payNo, tradeNo);
+        return true;
+    }
+    private void markPaid(String payNo, String tradeNo) {
+        // ① 查支付单
+        PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
+                .eq(PaymentEntity::getPayNo, payNo)
+                .last("limit 1"));
+        if (payment == null) {
+            throw new BizException("支付单不存在");
+        }
+
+        // ② ★ 幂等:已经是成功状态就直接返回,不重复入账
+        if (Integer.valueOf(1).equals(payment.getStatus())) {
+            log.info("[支付] 重复入账请求,已忽略 payNo={}", payNo);
+            return;
+        }
+
+        // ③ 更新支付单
+        PaymentEntity paymentUpdate = new PaymentEntity();
+        paymentUpdate.setId(payment.getId());
+        paymentUpdate.setStatus(1);                        // 1 成功
+        paymentUpdate.setTradeNo(tradeNo);
+        paymentUpdate.setNotifyTime(LocalDateTime.now());
+        paymentMapper.updateById(paymentUpdate);
+
+        // ④ 更新订单(和上一步在同一个事务里)
+        OrderEntity orderUpdate = new OrderEntity();
+        orderUpdate.setId(payment.getOrderId());
+        orderUpdate.setStatus(1);                          // 已支付待约号
+        orderUpdate.setPayStatus(1);                       // 支付成功
+        orderUpdate.setPayChannel(payment.getChannel());   // 从支付单带过来,保证两边一致
+        orderUpdate.setTradeNo(tradeNo);
+        orderUpdate.setPayTime(LocalDateTime.now());
+        orderMapper.updateById(orderUpdate);
+
+        log.info("[支付] 入账成功 payNo={} orderNo={} tradeNo={}",
+                payNo, payment.getOrderNo(), tradeNo);
+    }
+    private String nextPayNo() {
+        return "P" + LocalDateTime.now().format(PAY_NO_FMT)
+                + String.format("%03d", ThreadLocalRandom.current().nextInt(1000));
+    }
+    private String findSubject(OrderEntity order) {
+        if (order == null || order.getId() == null) {
+            return "体检套餐";
+        }
+        OrderItemEntity item = orderItemMapper.selectOne(new LambdaQueryWrapper<OrderItemEntity>()
+                .eq(OrderItemEntity::getOrderId, order.getId())
+                .orderByAsc(OrderItemEntity::getId)
+                .last("limit 1"));
+        if (item == null || !StringUtils.hasText(item.getPackageName())) {
+            return "体检套餐";
+        }
+        String name = item.getPackageName().trim();
+        return name.length() > 60 ? name.substring(0, 60) : name;
+    }
+}
