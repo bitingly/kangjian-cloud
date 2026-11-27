@@ -10,5 +10,5 @@ public class PayContext {
      private String subject; // 商品标题(支付宝收银台显示给用户看)
      private BigDecimal amount; // 金额
      private String returnUrl; // 用户付完跳回的地址
-     private String notifyUrl; // 异步通知地址(可先空着)
+     private String notifyUrl; // 异步通知地址
 }
