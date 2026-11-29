@@ -73,8 +73,8 @@
         type="info"
         :closable="false"
         show-icon
-        title="号源由 Redis Lua 预扣 + MySQL 乐观锁保证不超卖"
-        description="100 个并发抢 10 个号,成功数正好 10,数据库里不会出现负库存"
+        title="号源用条件更新扣减:UPDATE ... WHERE booked + 1 &lt;= capacity"
+        description="判断与扣减在同一条 SQL 里完成,并发下不会超卖;扣减 0 行则整单回滚"
         style="margin-bottom: 14px"
       />
       <el-form label-width="80px">
@@ -138,7 +138,18 @@ function onAppoint(row) {
 
 async function loadSlots() {
   if (!dlg.date) return
-  slots.value = await listSchedules({ packageId: 1, date: dlg.date })
+  // ★ 用【这笔订单自己的】套餐和门店查号源
+  //   写死 packageId=1 的后果:买的是套餐 B 也去查套餐 A 的号源 → 约号时后端查不到 → 报"该日期时段不可预约"
+  const pkg = dlg.order?.packageList?.[0]
+  if (!pkg?.packageId) {
+    ElMessage.warning('订单里没有体检项目')
+    return
+  }
+  slots.value = await listSchedules({
+    packageId: pkg.packageId,
+    storeId: dlg.order.storeId,
+    date: dlg.date,
+  })
   dlg.slot = ''
 }
 
