@@ -38,6 +38,9 @@ public class OrderListVO {
     @Schema(description = "应付金额", example = "997.00")
     private BigDecimal amount;
 
+    @Schema(description = "门店 id(约号时要按门店查号源)", example = "1")
+    private Long storeId;
+
     @Schema(description = "门店名", example = "美年大健康中心店")
     private String storeName;
 

@@ -83,6 +83,7 @@ public class OrderQueryService {
                         .statusCode(o.getStatus())
                         .createTime(o.getCreateTime())
                         .amount(o.getPayAmount())
+                        .storeId(o.getStoreId())
                         .storeName(storeNameMap.get(o.getStoreId()))
                         .packageList(itemsByOrder.getOrDefault(o.getId(), Collections.emptyList()))
                         .build())
