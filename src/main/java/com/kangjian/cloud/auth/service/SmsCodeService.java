@@ -1,6 +1,7 @@
 package com.kangjian.cloud.auth.service;
 
 import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.common.util.MaskUtil;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +24,7 @@ import java.util.concurrent.TimeUnit;
  *   sms:code:{target}      验证码       TTL = kj.sms.ttl-seconds
  *   sms:attempts:{target}  错误次数     TTL 同验证码
  *   sms:cooldown:{target}  发送限频     TTL = kj.sms.cooldown-seconds
+ *   sms:verified:{target}  验证通行证   TTL = 10 分钟(验证码正确后发放,见 P1-17)
  *
  * 校验用 Lua 保证"取码-计数-比对-消费"原子,杜绝并发重放。
  * 邮件发给【用户自己填写的邮箱】。
@@ -85,6 +87,15 @@ public class SmsCodeService {
     private static String codeKey(String t)     { return "sms:code:" + t; }//验证码
     private static String attemptsKey(String t) { return "sms:attempts:" + t; }//错误次数
     private static String cooldownKey(String t) { return "sms:cooldown:" + t; }//发送限频
+    private static String verifiedKey(String t) { return "sms:verified:" + t; }//验证通行证
+
+    /**
+     * 验证通行证有效期。
+     * ★ P1-17:验证码是【一次性】的(校验成功即 DEL),如果随后查重失败(用户名被占),
+     *   用户改个用户名再交就会撞"请先获取验证码",被迫重新收邮件。
+     *   所以验证通过后换发一张短期通行证,后续注册只要通行证在就跳过 verify。
+     */
+    private static final Duration VERIFIED_TTL = Duration.ofMinutes(10);
 
     private static String normalize(String target) {
         if (!StringUtils.hasText(target)) {
@@ -161,11 +172,25 @@ public class SmsCodeService {
 
 
 
+    /* ==================== 验证通行证(P1-17) ==================== */
+
+    /** 验证码校验通过后发放;10 分钟内同一邮箱再提交注册,不必重新收码 */
+    public void grantVerified(String email) {
+        redis.opsForValue().set(verifiedKey(normalize(email)), "1", VERIFIED_TTL);
+    }
+
+    /** 该邮箱是否持有未过期的通行证 */
+    public boolean isVerified(String email) {
+        return Boolean.TRUE.equals(redis.hasKey(verifiedKey(normalize(email))));
+    }
+
+    /** 注册成功/主动作废时清掉,保证通行证只服务这一轮注册流程 */
+    public void clearVerified(String email) {
+        redis.delete(verifiedKey(normalize(email)));
+    }
+
+    /** 日志脱敏:阈值与展示层统一走 MaskUtil(P1-11) */
     private static String mask(String email) {
-        int at = email.indexOf('@');
-        if (at <= 2) {
-            return "***" + email.substring(Math.max(0, at));
-        }
-        return email.substring(0, 2) + "***" + email.substring(at);
+        return MaskUtil.maskEmail(email);
     }
 }

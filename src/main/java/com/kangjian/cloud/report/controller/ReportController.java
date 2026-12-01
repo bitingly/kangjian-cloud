@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -43,20 +44,27 @@ public class ReportController {
 
     /**
      * 下载报告。
-     * ★ 目前是简化实现:返回一份纯文本的报告摘要(真实项目应该是 PDF/docx 文件流)
+     *
+     * ★ P1-9 统一口径:这里是【UTF-8 纯文本(.txt)的演示版导出】,不是 PDF、也不是 docx。
+     *   文件名、Content-Type、前端按钮文案三处必须一致(以前分别是 .pdf / .txt / "docx")。
+     *
      * ★ 仍然做了两件事:归属校验(只能下自己的)+ 状态校验(没生成完不让下)
      */
-    @Operation(summary = "下载报告")
+    @Operation(summary = "下载报告(UTF-8 纯文本,.txt 演示版导出)")
     @GetMapping("/reports/{id}/download")
     public void download(@PathVariable Long id, HttpServletResponse response) throws IOException {
         ReportEntity r = reportQueryService.getOwnedReport(id);
         String content = "康检云 · 体检报告\n"
                 + "报告编号:" + r.getReportNo() + "\n"
                 + "生成时间:" + (r.getGeneratedTime() == null ? "—" : r.getGeneratedTime().toString()) + "\n"
-                + "\n(示例文件:正式项目此处返回 PDF 报告流)\n";
-        String name = r.getReportNo() + ".txt";
+                + "\n(本文件为演示版导出:纯文本 .txt。正式项目在此返回 PDF 报告流。)\n";
+        // ★ 文件名和实际内容必须一致:.txt / text/plain
+        String name = ReportQueryService.fileName(r);
+        // ★ 走 URLEncoder:reportNo 现在是纯英文数字,但一旦换成中文名,
+        //   直接拼进 header 会乱码甚至抛 IllegalArgumentException(非 ISO-8859-1)
+        String encoded = URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
         response.setContentType("text/plain;charset=UTF-8");
-        response.setHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
+        response.setHeader("Content-Disposition", "attachment; filename=\"" + encoded + "\"");
         response.getOutputStream().write(content.getBytes(StandardCharsets.UTF_8));
         response.flushBuffer();
         log.info("[报告] 下载 id={} reportNo={} customer={}", id, r.getReportNo(), r.getCustomerId());

@@ -59,6 +59,10 @@ public class AppointmentVO {
     @Schema(description = "体检人手机号(脱敏)", example = "138****1234")
     private String memberPhone;
 
+    /** ★ 只返回脱敏值(库里也只有脱敏值),给前台/前端做"人证对照" */
+    @Schema(description = "体检人身份证(脱敏)", example = "110********1234")
+    private String memberIdCard;
+
     @Schema(description = "状态码 0待体检 1已完成 2已取消 3已改约", example = "0")
     private Integer status;
 

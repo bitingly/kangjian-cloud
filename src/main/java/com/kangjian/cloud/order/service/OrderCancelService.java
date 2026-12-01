@@ -119,7 +119,8 @@ public class OrderCancelService {
         // 已预约 → 记下预约,等钱退回来再一起取消(见 finishRefunded)
         AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, order.getId())
-                .eq(AppointmentEntity::getStatus, 0)
+                // ★ 已改约(3)的预约也要一起取消并还号,否则取消订单后用户还留着一次体检预约
+                .in(AppointmentEntity::getStatus, 0, 3)
                 .last("limit 1"));
 
         // ---------- 没付过钱:直接取消,不动渠道 ----------

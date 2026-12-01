@@ -60,7 +60,12 @@ public class AppointmentQueryService {
             return Collections.emptyList();
         }
 
-        // 批量查套餐名 / 门店名 / 订单号,避免 N+1
+        // 批量查套餐名 / 门店名 / 订单号 / 签到记录,避免 N+1
+        // ★ P1-5:签到记录原来是在 buildVO 里一条一条查的(20 条预约 = 20 次 selectOne),
+        //   现在和上面三个一样先 in(...) 批量查完,再按 appointmentId 做成 Map
+        Map<Long, CheckinEntity> checkins = checkinService.mapByAppointmentIds(
+                list.stream().map(AppointmentEntity::getId).toList());
+
         Set<Long> packageIds = list.stream().map(AppointmentEntity::getPackageId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, String> packageNames = packageIds.isEmpty() ? Collections.emptyMap()
@@ -81,7 +86,8 @@ public class AppointmentQueryService {
 
         return list.stream()
                 .map(a -> buildVO(a, packageNames.get(a.getPackageId()),
-                        storeNames.get(a.getStoreId()), orderNos.get(a.getOrderId())))
+                        storeNames.get(a.getStoreId()), orderNos.get(a.getOrderId()),
+                        checkins.get(a.getId())))
                 .toList();
     }
 
@@ -99,12 +105,12 @@ public class AppointmentQueryService {
         StoreEntity store = a.getStoreId() == null ? null : storeMapper.selectById(a.getStoreId());
         OrderEntity order = a.getOrderId() == null ? null : orderMapper.selectById(a.getOrderId());
         return buildVO(a, pkg == null ? null : pkg.getName(),
-                store == null ? null : store.getName(), order == null ? null : order.getOrderNo());
+                store == null ? null : store.getName(), order == null ? null : order.getOrderNo(),
+                checkinService.findByAppointmentId(a.getId()));
     }
 
     private AppointmentVO buildVO(AppointmentEntity a, String packageName,
-                                         String storeName, String orderNo) {
-        CheckinEntity checkin = checkinService.findByAppointmentId(a.getId());
+                                         String storeName, String orderNo, CheckinEntity checkin) {
         return AppointmentVO.builder()
                 .id(a.getId())
                 .apptNo(a.getApptNo())
@@ -120,6 +126,7 @@ public class AppointmentQueryService {
                 .storeId(a.getStoreId())
                 .memberName(a.getMemberName())
                 .memberPhone(AppointmentCreateService.maskPhone(a.getMemberPhone()))
+                .memberIdCard(a.getMemberIdCardMask())
                 .checkedIn(checkin != null)
                 .queueNo(checkin == null ? null : checkin.getQueueNo())
                 .status(a.getStatus())
