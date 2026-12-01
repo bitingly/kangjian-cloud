@@ -48,7 +48,11 @@ public class AppointmentQueryService {
 
         Integer status = parseStatus(statusParam);
         if (status != null) {
+            // 显式按状态筛(比如 ?status=已取消)
             wrapper.eq(AppointmentEntity::getStatus, status);
+        } else {
+            // ★ 默认不显示已取消(2):用户取消了就不该再出现在"我的预约"里
+            wrapper.ne(AppointmentEntity::getStatus, 2);
         }
 
         List<AppointmentEntity> list = appointmentMapper.selectList(wrapper);
