@@ -7,11 +7,10 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
- * 约号请求(实名制)。
+ * 约号请求。
  *
- * ★ 体检中心的硬要求:预约必须提供【体检人真实姓名 + 身份证号 + 手机号】
- *   否则到店无法核验身份,只能算"无名预约"
- * ★ 只收用户的选择:哪笔订单、哪天、哪个时段、体检人是谁
+ * 收的东西:哪笔订单、哪天、哪个时段、体检人姓名、手机号。
+ * 不收 customerId(从 token 取)、storeId/packageId(从订单取)、scheduleId(后端查号源)。
  */
 @Data
 @Schema(description = "约号请求")
@@ -29,20 +28,13 @@ public class AppointmentCreateDTO {
     @Schema(description = "时段(必须和号源接口返回的一致)", example = "07:30-08:30")
     private String timeSlot;
 
-    /** 体检人真实姓名(实名制,必填) */
     @NotBlank(message = "请填写体检人姓名")
     @Size(max = 50, message = "姓名过长")
     @Schema(description = "体检人姓名", example = "张三")
     private String memberName;
 
-    /** 体检人身份证(只做非空校验;入库只存脱敏值,不存明文) */
-    @NotBlank(message = "请填写体检人身份证号")
-    @Schema(description = "体检人身份证号", example = "130102200305121234")
-    private String idCard;
-
-    /** 体检人手机号(门店核验/联系用) */
     @NotBlank(message = "请填写体检人手机号")
     @Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
-    @Schema(description = "体检人手机号", example = "13800001234")
+    @Schema(description = "体检人手机号(门店核验/联系用)", example = "13800001234")
     private String phone;
 }
