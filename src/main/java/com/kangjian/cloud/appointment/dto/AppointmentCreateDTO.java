@@ -35,9 +35,8 @@ public class AppointmentCreateDTO {
     @Schema(description = "体检人姓名", example = "张三")
     private String memberName;
 
-    /** 体检人身份证(18 位,后端校验校验位;只存脱敏值,不存明文) */
+    /** 体检人身份证(只做非空校验;入库只存脱敏值,不存明文) */
     @NotBlank(message = "请填写体检人身份证号")
-    @Pattern(regexp = "^\\d{17}[\\dXx]$", message = "身份证号格式不正确")
     @Schema(description = "体检人身份证号", example = "130102200305121234")
     private String idCard;
 
