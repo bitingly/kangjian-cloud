@@ -110,8 +110,11 @@ kj:
     ip-max-per-minute: 20
   # ---------- 支付 ----------
   pay:
-    # 当前渠道:mock(本地联调) | alipay(支付宝沙箱)
-    channel: ${PAY_CHANNEL:alipay}
+    # 当前渠道:mock(本地联调,不需要任何密钥) | alipay(支付宝沙箱)
+    # ★ 默认 mock:干净 clone 下来没配密钥也能点支付(mock 直接按成功处理);
+    #   要用真实支付宝,就在 application-local.yml 的 kj.pay 下写 channel: alipay(已配)
+    #   或设环境变量 PAY_CHANNEL=alipay
+    channel: ${PAY_CHANNEL:mock}
     # 支付完成后跳回的前端页面
     front-url: ${PAY_FRONT_URL:http://localhost:5173/orders}
     # 支付单超时(分钟)

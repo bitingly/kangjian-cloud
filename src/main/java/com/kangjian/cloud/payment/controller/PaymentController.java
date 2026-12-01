@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.Map;
 
 /** C 端支付(发起支付 + 支付宝回调) */
@@ -58,8 +59,10 @@ public class PaymentController {
         String payNo = params.get("out_trade_no");
         String tradeNo = params.get("trade_no");
         String tradeStatus = params.get("trade_status");
-        log.info("[支付宝] 异步通知 out_trade_no={} trade_no={} trade_status={}",
-                payNo, tradeNo, tradeStatus);
+        // ★ P1-19:支付宝回调里带的【实收金额】,一起交给 confirmPaid 做金额核对
+        String totalAmount = params.get("total_amount");
+        log.info("[支付宝] 异步通知 out_trade_no={} trade_no={} trade_status={} total_amount={}",
+                payNo, tradeNo, tradeStatus, totalAmount);
 
         // ① 验签:不过就 failure,一行业务都不许走
         if (!verifyAlipaySign(params)) {
@@ -76,7 +79,8 @@ public class PaymentController {
 
         // ③ 入账(内部幂等;主动查单以支付宝服务端答复为准)
         try {
-            boolean paid = paymentService.confirmPaid(payNo, tradeNo);
+            // ★ 回调的 total_amount 也传进去:null(没带/解析不了)就跳过这一层校验,不阻塞入账
+            boolean paid = paymentService.confirmPaid(payNo, tradeNo, parseAmount(totalAmount));
             if (!paid) {
                 // 钱可能还没到账/查单失败 → 回 failure,让支付宝按策略重试,别把订单丢了
                 log.warn("[支付宝] 异步通知未能确认支付,等待支付宝重试 out_trade_no={}", payNo);
@@ -110,6 +114,23 @@ public class PaymentController {
         } catch (AlipayApiException e) {
             log.warn("[支付宝] 异步通知验签异常 out_trade_no={}", params.get("out_trade_no"), e);
             return false;
+        }
+    }
+
+    /**
+     * 把支付宝回调里的金额字符串转成 BigDecimal。
+     * ★ 解析不了就返回 null(交给 confirmPaid 跳过"回调金额"这一层校验),
+     *   绝不因为回调金额格式怪就把一笔真付了钱的订单卡成待支付。
+     */
+    private BigDecimal parseAmount(String amount) {
+        if (!StringUtils.hasText(amount)) {
+            return null;
+        }
+        try {
+            return new BigDecimal(amount.trim());
+        } catch (NumberFormatException e) {
+            log.warn("[支付宝] 回调金额不是合法数字,跳过该层校验 total_amount={}", amount);
+            return null;
         }
     }
 

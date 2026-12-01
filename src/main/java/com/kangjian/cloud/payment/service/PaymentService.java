@@ -106,16 +106,28 @@ public class PaymentService {
      */
 
     /**
+     * 支付完成后确认结果(return_url 回调,不带回调里的金额)。
+     * 等价于 confirmPaid(payNo, tradeNo, null) —— 回调没带金额就跳过"回调金额"那一层核对。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean confirmPaid(String payNo, String tradeNoFromParam) {
+        return confirmPaid(payNo, tradeNoFromParam, null);
+    }
+
+    /**
      * 支付完成后确认结果(return_url / notify 都调它)。
      *
      * ★ 核心原则:【不信浏览器带回来的参数】✗
      *   return_url 上的 trade_status=TRADE_SUCCESS 是可以手打的 ✗
      *   所以这里必须【主动查单】,以支付宝服务端的答复为准 ✓
      *
+     * @param declaredAmount 支付宝回调里给的 total_amount(notify 才有;return_url 传 null)。
+     *                       ★ 它只做【交叉核对】:真正拿去和应付金额比的是主动查单查回来的
+     *                       "渠道实收金额"。传 null = 回调没给金额,跳过这一层。
      * 返回 true = 已支付(会顺带入账)
      */
     @Transactional(rollbackFor = Exception.class)
-    public boolean confirmPaid(String payNo, String tradeNoFromParam) {
+    public boolean confirmPaid(String payNo, String tradeNoFromParam, BigDecimal declaredAmount) {
         if (!StringUtils.hasText(payNo)) {
             log.warn("[支付] 回调缺少 out_trade_no");
             return false;
@@ -150,10 +162,22 @@ public class PaymentService {
             return false;
         }
 
+        // ★ 渠道实收金额(P1-19):查单成功且已支付才拿得到;拿不到(null)= 跳过这一层比对
+        BigDecimal paidAmount = channel.queryPaidAmount(payNo);
+
+        // 回调声明的金额 vs 渠道查回来的实收金额:两边都有值就必须相等(防篡改 / 防串单)
+        if (declaredAmount != null && paidAmount != null
+                && declaredAmount.compareTo(paidAmount) != 0) {
+            log.error("[支付] 回调金额与渠道实收金额不一致,拒绝入账 payNo={} 回调={} 实收={}",
+                    payNo, declaredAmount, paidAmount);
+            throw new BizException("支付金额与渠道实收金额不一致,已拒绝入账");
+        }
+
         String tradeNo = StringUtils.hasText(tradeNoFromParam)
                 ? tradeNoFromParam
                 : "QUERY" + System.currentTimeMillis();
-        markPaid(payNo, tradeNo);
+        // ★ 实收金额一路传到 markPaid,由它做"实收 vs 应付"的最后一道比对
+        markPaid(payNo, tradeNo, paidAmount);
         return true;
     }
     /**
@@ -185,13 +209,13 @@ public class PaymentService {
      *         就会出现"付 1 分钱、订单标已支付"。
      *
      * @param paidAmount 渠道回传的【实收金额】。
-     *                   当前 alipay / mock 两个渠道的 queryPaid() 只返回 boolean,拿不到金额,
-     *                   所以调用方一般传 null,此时退化成两条一致性校验:
+     *                   现在由 PaymentChannel.queryPaidAmount() 提供:支付宝走 alipay.trade.query
+     *                   拿 total_amount;mock / 拿不到金额的渠道返回 null。
+     *                   传 null 时退化成两条一致性校验:
      *                     ① 支付单金额必须合法(非空、非负)
      *                     ② 支付单金额必须 == 订单应付金额(对不上就是数据被改过/串单)
-     *                   ★ 以后渠道能给出实收金额(支付宝 notify 的 total_amount /
-     *                     alipay.trade.query 的 total_amount),一定要传进来,那时
-     *                     "付 1 分钱标已支付"才真正堵死。
+     *                   传了非 null 就先做"渠道实收 vs 应付"比对,
+     *                   "付 1 分钱标已支付"这条路就堵死了。
      */
     private void markPaid(String payNo, String tradeNo, BigDecimal paidAmount) {
         // ① 查支付单
