@@ -12,6 +12,10 @@ export function dateTime(str) {
 
 /** 订单/预约状态色 */
 export function statusType(status) {
+  // 预约状态
+  if (status === '待体检') return 'warning'
+  if (status === '已改约') return 'primary'
+  if (status === '已完成') return 'success'
   const map = {
     待支付: 'warning',
     已支付: 'success',
