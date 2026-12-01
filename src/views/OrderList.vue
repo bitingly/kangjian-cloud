@@ -54,6 +54,13 @@
                 @click="onAppoint(row)"
               >去约号</el-button>
               <el-button
+                v-if="['待支付', '已支付', '已预约'].includes(row.status)"
+                text
+                type="danger"
+                size="small"
+                @click="onCancelOrder(row)"
+              >取消订单</el-button>
+              <el-button
                 v-if="row.status === '已预约'"
                 text
                 type="primary"
@@ -110,8 +117,8 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElNotification } from 'element-plus'
-import { listOrders } from '@/api/order'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
+import { listOrders, cancelOrder } from '@/api/order'
 import { listSchedules } from '@/api/package'
 import { createAppointment } from '@/api/appointment'
 import { statusType } from '@/utils/format'
@@ -187,6 +194,18 @@ async function doAppoint() {
   } finally {
     dlg.loading = false
   }
+}
+
+
+async function onCancelOrder(row) {
+  try {
+    await ElMessageBox.confirm('取消后不可恢复' + (row.status === '已支付' ? ',已支付金额将退回' : '') + ',确认取消?', '取消订单', { type: 'warning' })
+  } catch {
+    return
+  }
+  await cancelOrder(row.orderNo, '用户主动取消')
+  ElMessage.success('订单已取消')
+  load()
 }
 
 onMounted(load)
