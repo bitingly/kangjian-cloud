@@ -70,6 +70,7 @@ public class OrderCancelService {
         }
 
         OrderEntity update = new OrderEntity();
+        update.setId(order.getId());                       // ★ 必须设置,否则 WHERE id = null 会更新 0 行
         update.setStatus(4);                               // 4 已取消
         update.setCancelReason(reason == null || reason.isBlank() ? "用户主动取消" : reason.trim());
         if (Integer.valueOf(1).equals(order.getPayStatus())) {
