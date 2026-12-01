@@ -171,7 +171,7 @@ async function doAppoint() {
   try {
     // ★ 实名制:姓名/身份证/手机号必须填,否则到店无法核验身份
     if (!dlg.memberName?.trim()) return ElMessage.warning('请填写体检人姓名')
-    if (!/^\d{17}[\dXx]$/.test(dlg.idCard?.trim() || '')) return ElMessage.warning('身份证号格式不正确')
+    if (!dlg.idCard?.trim()) return ElMessage.warning('请填写体检人身份证号')
     if (!/^1[3-9]\d{9}$/.test(dlg.phone?.trim() || '')) return ElMessage.warning('手机号格式不正确')
 
     const appt = await createAppointment({
