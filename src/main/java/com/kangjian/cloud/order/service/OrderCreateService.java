@@ -143,14 +143,9 @@ public class OrderCreateService {
             orderItemMapper.insert(item);
         }
 
-        // ⑧ 扣号源(条件更新:余量不够则 0 行 -> 抛异常 -> 整单回滚)
-        if (dto.getSlotId() != null) {
-            int rows = scheduleMapper.book(dto.getSlotId(), 1);
-            if (rows == 0) {
-                throw new BizException("该时段已约满,请换一个时段");
-            }
-        }
-
+                // ⑧ ★ 下单不扣号源
+        //   理由:用户还没付款,占了号会让别人约不到,而超时关单还要把号还回去(容易漏)。
+        //   号源在【约号】时才扣(AppointmentCreateService),那里有"扣减失败就回滚整单"的完整校验。
         // ⑨ 清购物车勾选项(事务内:订单失败则购物车保留,用户可重试)
         cartQueryMapper.delete(new LambdaQueryWrapper<CartEntity>()
                 .eq(CartEntity::getCustomerId, customerId)
