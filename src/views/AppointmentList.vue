@@ -9,7 +9,7 @@
           <div class="appt-main">
             <div class="appt-title">
               {{ a.packageName }}
-              <el-tag :type="statusType(a.status)" effect="light" size="small">{{ a.status }}</el-tag>
+              <el-tag :type="statusType(a.statusText)" effect="light" size="small">{{ a.statusText }}</el-tag>
             </div>
             <div class="appt-meta">
               <span><el-icon><Calendar /></el-icon> {{ a.date }} {{ a.timeSlot }}</span>
@@ -19,7 +19,7 @@
             <div class="kj-muted kj-mono" style="font-size: 12px">订单号 {{ a.orderNo }}</div>
           </div>
 
-          <div class="appt-code">
+          <div v-if="a.statusText === '待体检'" class="appt-code">
             <div class="code-label">签到码</div>
             <div class="code-value">{{ a.checkinCode }}</div>
           </div>
@@ -79,4 +79,7 @@ onMounted(async () => {
 .code-label { font-size: 12px; color: var(--kj-text-2); }
 .code-value { font-size: 22px; font-weight: 700; letter-spacing: 2px; color: var(--el-color-primary); font-family: ui-monospace, Consolas, monospace; }
 .appt-actions { display: flex; gap: 8px; }
+/* 已取消/已完成的预约整体置灰,视觉上弱化 */
+.appt-card.is-dim { opacity: 0.55; }
+.appt-card.is-dim .code-value { color: var(--kj-text-2); }
 </style>
