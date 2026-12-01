@@ -11,6 +11,7 @@ import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.category.service.CategoryService;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
 import com.kangjian.cloud.product.pkg.vo.PackageGroupVo;
 import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.product.pkg.vo.PackageVo;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /** 套餐业务(只管套餐,分类业务见 CategoryService) */
 @Service
@@ -65,8 +67,27 @@ public class PackageService {
                 .map(e -> toVO(e, categoryNames.get(e.getCategoryId())))
                 .toList();
 
+        // ★ 列表页卡片要显示"X 个检查组 · Y 个检查项":批量统计后回填(groupCount/itemCount
+        //   原来只有详情接口填,列表页拿到 null → 卡片那行字永远不显示)
+        fillCounts(list);
+
         // 封装为统一的分页返回结构(总数 + 当前页列表)
         return RPage.of(p.getTotal(), list);
+    }
+
+    /** 给列表里的套餐批量回填检查组数 / 检查项数(一条 SQL,不 N+1) */
+    private void fillCounts(List<PackageVo> list) {
+        if (list.isEmpty()) return;
+        List<Long> ids = list.stream().map(PackageVo::getId).toList();
+        Map<Long, PackageCountVo> counts = packageMapper.selectCountsByPackageIds(ids).stream()
+                .collect(Collectors.toMap(PackageCountVo::getPackageId, c -> c, (a, b) -> a));
+        for (PackageVo vo : list) {
+            PackageCountVo c = counts.get(vo.getId());
+            if (c != null) {
+                vo.setGroupCount(c.getGroupCount());
+                vo.setItemCount(c.getItemCount());
+            }
+        }
     }
     public PackageVo detail(Long id) {
         // ② 查一条

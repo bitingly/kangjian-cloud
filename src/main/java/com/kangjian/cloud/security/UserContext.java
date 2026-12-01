@@ -25,11 +25,6 @@ public final class UserContext {
         return ROLE.get();
     }
 
-    /** 是不是 MIS 端管理员 */
-    public static boolean isAdmin() {
-        return "admin".equals(ROLE.get());
-    }
-
     /** ★ 必须调用:清理,避免线程池复用导致串号 */
     public static void clear() {
         USER_ID.remove();

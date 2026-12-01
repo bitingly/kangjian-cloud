@@ -39,11 +39,11 @@ public class OrderDetailVO {
     @Schema(description = "门店名")
     private String storeName;
 
-    /** v1 为空:订单表没存时段,等预约模块做完再补 */
-    @Schema(description = "预约日期(yyyy-MM-dd,可能为空)")
+    /** ★ 订单表不存日期/时段,值来自 app_appointment 里该订单最新一条未取消的预约单;没约号时为空 */
+    @Schema(description = "预约日期(yyyy-MM-dd,未约号时为空)")
     private String appointmentDate;
 
-    @Schema(description = "预约时段(可能为空)")
+    @Schema(description = "预约时段(未约号时为空)")
     private String appointmentSlot;
 
     /** ★ 前端用 order.amount 表示【应付】,商品合计 = amount + discount */

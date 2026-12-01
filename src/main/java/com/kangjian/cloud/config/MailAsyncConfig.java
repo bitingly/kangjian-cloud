@@ -26,7 +26,8 @@ public class MailAsyncConfig {
         ex.setThreadNamePrefix("mail-");          // ★ 日志里能认出来
         // ★ 队列满了不抛异常,降级为调用方线程执行(至少不丢任务)
         ex.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
-        ex.initialize();
+        // initialize() 不用手动调:ThreadPoolTaskExecutor 实现了 InitializingBean,
+        // 作为 @Bean 返回后 Spring 会自动调 afterPropertiesSet() -> initialize()
         return ex;
     }
 }

@@ -59,7 +59,7 @@ public class GlobalExceptionHandler {
     /** ⑤ 缺少必填参数 —— 兜底:技术细节进日志,人话返回前端 */
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public R<Void> handleMissingParam(MissingServletRequestParameterException e) {
-        log.warn("缺少请求参数: {})", e.getParameterName());   // ← 开发看
+        log.warn("缺少请求参数: {}", e.getParameterName());   // ← 开发看
         return R.fail(RCode.BAD_REQUEST.getCode(), "请求参数不完整,请刷新页面后重试");      // ← 用户看
     }
 

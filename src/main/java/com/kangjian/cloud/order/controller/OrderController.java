@@ -42,11 +42,17 @@ public class OrderController {
         return R.ok(orderCreateService.createOrder(dto));
     }
 
-    /** 我的订单列表(可按状态过滤,status 传中文或数字都行) */
+    /**
+     * 我的订单列表(可按状态过滤,status 传中文或数字都行)。
+     * ★ page/pageSize 都可选:都不传 = 一次返回全部(和以前一样);
+     *   都传 = 真分页,total 是数据库 count 出来的总数。
+     */
     @Operation(summary = "我的订单")
     @GetMapping("/orders")
-    public R<RPage<OrderListVO>> list(@RequestParam(required = false) String status) {
-        return R.ok(orderQueryService.list(status));
+    public R<RPage<OrderListVO>> list(@RequestParam(required = false) String status,
+                                      @RequestParam(required = false) Integer page,
+                                      @RequestParam(required = false) Integer pageSize) {
+        return R.ok(orderQueryService.list(status, page, pageSize));
     }
 
     /** 订单详情(含明细) */

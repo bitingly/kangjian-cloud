@@ -52,7 +52,12 @@ public class OrderEntity extends BaseEntity {
     /** 使用的优惠券(可空) */
     private Long couponId;
 
-    /** 0待支付 1已支付待约号 2已预约待体检 3已完成 4已取消 5退款中 */
+    /**
+     * 0待支付 1已支付待约号 2已预约待体检 3已完成 4已取消。
+     * ★ DDL 注释里还有 "5退款中",但全项目没有任何地方写入 5 ——
+     *   退款过程的状态记在 oms_refund.status(0 处理中 / 2 失败 / 3 已退款),
+     *   订单在退款成功后直接落到 4 已取消。别按 5 写过任何判断。
+     */
     private Integer status;
 
     /** 0待支付 1支付成功 2已退款 */
