@@ -77,6 +77,10 @@
         <el-form-item label="体检人">
           <el-input v-model="dlg.memberName" placeholder="体检人真实姓名" maxlength="50" />
         </el-form-item>
+        <!-- ★ 实名制:到店要用身份证核对"来的人就是预约的人"。只做非空校验,不校验 18 位/校验位 -->
+        <el-form-item label="身份证">
+          <el-input v-model="dlg.idCard" placeholder="体检人身份证号(到店核验用)" maxlength="32" />
+        </el-form-item>
         <el-form-item label="手机号">
           <el-input v-model="dlg.phone" placeholder="体检人手机号" maxlength="11" />
         </el-form-item>
@@ -118,7 +122,7 @@ const list = ref([])
 const status = ref('')
 
 const slots = ref([])
-const dlg = reactive({ visible: false, loading: false, order: null, date: '', slot: '', memberName: '', phone: '' })
+const dlg = reactive({ visible: false, loading: false, order: null, date: '', slot: '', memberName: '', phone: '', idCard: '' })
 
 async function load() {
   loading.value = true
@@ -136,6 +140,7 @@ function onAppoint(row) {
   dlg.slot = ''
   dlg.memberName = ''
   dlg.phone = ''
+  dlg.idCard = ''
   dlg.visible = true
   loadSlots()
 }
@@ -163,6 +168,7 @@ async function doAppoint() {
   try {
     // ★ 实名制:姓名/身份证/手机号必须填,否则到店无法核验身份
     if (!dlg.memberName?.trim()) return ElMessage.warning('请填写体检人姓名')
+    if (!dlg.idCard?.trim()) return ElMessage.warning('请填写体检人身份证号')
     if (!/^1[3-9]\d{9}$/.test(dlg.phone?.trim() || '')) return ElMessage.warning('手机号格式不正确')
 
     const appt = await createAppointment({
@@ -170,6 +176,7 @@ async function doAppoint() {
       date: dlg.date,
       timeSlot: dlg.slot,
       memberName: dlg.memberName.trim(),
+      idCard: dlg.idCard.trim(),
       phone: dlg.phone.trim(),
     })
     dlg.visible = false
@@ -192,7 +199,14 @@ async function onCancelOrder(row) {
   } catch {
     return
   }
-  await cancelOrder(row.orderNo, '用户主动取消')
+  const res = await cancelOrder(row.orderNo, '用户主动取消')
+  // ★ request.js 约定:业务失败不 reject,而是返回 [] —— 失败不能提示"已取消"
+  //   (后端成功时 R<Void> 的 data 是 null,失败才是 [])
+  if (Array.isArray(res)) {
+    ElMessage.error('取消失败,订单状态未变更,请刷新后重试')
+    load()
+    return
+  }
   ElMessage.success('订单已取消')
   load()
 }

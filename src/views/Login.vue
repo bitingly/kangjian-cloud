@@ -15,7 +15,8 @@
               <el-input v-model="loginForm.account" size="large" placeholder="请输入邮箱或用户名" clearable />
             </el-form-item>
             <el-form-item label="密码">
-              <el-input v-model="loginForm.password" type="password" size="large"
+              <!-- 72 = BCrypt 实际处理的字节上限,后端 LoginDTO 也按 72 校验 -->
+              <el-input v-model="loginForm.password" type="password" size="large" maxlength="72"
                         placeholder="请输入密码" show-password @keyup.enter="onLogin" />
             </el-form-item>
             <el-button type="primary" size="large" class="submit" :loading="loading" @click="onLogin">
@@ -114,27 +115,32 @@ async function onLogin() {
 }
 
 /* ---------------- 发验证码 ---------------- */
-function onSendCode() {
+async function onSendCode() {
   const email = regForm.email.trim()
   if (!EMAIL_RE.test(email)) return ElMessage.warning('请输入正确的邮箱')
 
   retryHint.value = ''
-  sendCode(email).then((data) => {
-    if (data && data.mockCode) {
-      // 开发模式:后端没配 SMTP,直接把码回显并自动填上
-      ElMessage.success('验证码:' + data.mockCode + '(开发模式,5 分钟内有效)')
-      regForm.code = data.mockCode
-    } else {
-      ElMessage.success((data && data.tip) || '验证码已发送到邮箱,请查收')
-    }
-    // ★ 显示后端给的"未收到怎么办"提示
-    retryHint.value = (data && data.retryHint) || ''
-    counting.value = 60
-    const t = setInterval(() => {
-      counting.value -= 1
-      if (counting.value <= 0) clearInterval(t)
-    }, 1000)
-  })
+  const data = await sendCode(email)
+  // ★ request.js 约定:业务失败不 reject,而是返回 [] —— 失败后绝不能提示"已发送"
+  //   4xx 时 request.js 已经弹过红字;5xx / 网络异常它只进控制台,所以这里补一句,别让用户干等
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    ElMessage.error('验证码发送失败,请稍后重试')
+    return
+  }
+  if (data.mockCode) {
+    // 开发模式:后端没配 SMTP,直接把码回显并自动填上
+    ElMessage.success('验证码:' + data.mockCode + '(开发模式,5 分钟内有效)')
+    regForm.code = data.mockCode
+  } else {
+    ElMessage.success(data.tip || '验证码已发送到邮箱,请查收')
+  }
+  // ★ 显示后端给的"未收到怎么办"提示
+  retryHint.value = data.retryHint || ''
+  counting.value = 60
+  const t = setInterval(() => {
+    counting.value -= 1
+    if (counting.value <= 0) clearInterval(t)
+  }, 1000)
 }
 
 /* ---------------- 注册 ---------------- */

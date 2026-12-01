@@ -22,7 +22,7 @@
               size="small"
               :disabled="row.status !== '已生成'"
               @click="onDownload(row)"
-            >下载 docx</el-button>
+            >下载报告(.txt)</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -41,7 +41,8 @@ const loading = ref(false)
 const list = ref([])
 
 function onDownload(row) {
-  // 真实后端:GET /api/c/reports/{id}/download 返回 docx 字节流
+  // 后端:GET /api/c/reports/{id}/download 返回 UTF-8 纯文本(.txt)报告 —— 演示版导出
+  // ★ 文案必须和后端一致:不是 PDF,也不是 docx(P1-9)
   ElMessage.success(`开始下载:${row.fileName}`)
   window.open(`/api/c/reports/${row.id}/download`, '_blank')
 }

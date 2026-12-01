@@ -26,9 +26,11 @@
                 <el-input v-model="form.idCard" :disabled="true" placeholder="已脱敏,不可修改" />
               </el-form-item>
               <el-form-item label="性别">
+                <!-- ★ 语义以库为准:0未知 / 1男 / 2女(后端 ProfileUpdateDTO 同此范围) -->
                 <el-radio-group v-model="form.gender" :disabled="!editing">
                   <el-radio :label="1">男</el-radio>
-                  <el-radio :label="0">女</el-radio>
+                  <el-radio :label="2">女</el-radio>
+                  <el-radio :label="0">未知</el-radio>
                 </el-radio-group>
               </el-form-item>
               <el-form-item label="生日">
@@ -73,13 +75,21 @@ const loading = ref(false)
 const saving = ref(false)
 const editing = ref(false)
 const form = reactive({
-  name: '', phone: '', idCard: '', gender: 1, birthday: '', memberLevelName: '',
+  name: '', phone: '', idCard: '', gender: 0, birthday: '', memberLevelName: '',
 })
 
 async function onSave() {
   saving.value = true
   try {
-    await updateProfile({ name: form.name, gender: form.gender, birthday: form.birthday })
+    const res = await updateProfile({ name: form.name, gender: form.gender, birthday: form.birthday })
+    // ★ request.js 约定:保存失败返回 [] —— 不能提示"已保存",也不能悄悄退出编辑态
+    //   (后端成功时返回 ProfileVO 对象,失败才是 [])
+    if (!res || typeof res !== 'object' || Array.isArray(res)) {
+      ElMessage.error('保存失败,资料未修改')
+      return
+    }
+    // 用后端返回的(脱敏)数据回填,避免界面和后端不一致
+    Object.assign(form, res)
     ElMessage.success('已保存')
     editing.value = false
   } finally {

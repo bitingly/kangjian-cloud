@@ -19,14 +19,14 @@
             <div class="kj-muted kj-mono" style="font-size: 12px">订单号 {{ a.orderNo }}</div>
           </div>
 
-          <div v-if="a.statusText === '待体检'" class="appt-code">
+          <div v-if="isActive(a)" class="appt-code">
             <div class="code-label">签到码</div>
             <div class="code-value">{{ a.checkinCode }}</div>
           </div>
 
           <div class="appt-actions">
             <el-button
-          v-if="a.statusText === '待体检' && !a.checkedIn"
+          v-if="isActive(a) && !a.checkedIn"
           type="success"
           size="small"
           @click="onCheckin(a)"
@@ -53,6 +53,27 @@ import { statusType } from '@/utils/format'
 
 const loading = ref(false)
 const list = ref([])
+
+/**
+ * 还"有效"的预约:待体检(0) / 已改约(3)。
+ * ★ P1-8:改约成功后后端把 status 置成 3,如果这里只认"待体检",
+ *   用户改约后签到码、到店签到按钮会凭空消失,等于不让他体检了。
+ */
+const ACTIVE_STATUS_TEXT = ['待体检', '已改约']
+const isActive = (a) => ACTIVE_STATUS_TEXT.includes(a.statusText)
+
+/** 到店签到:返回后端分配的排队号 */
+async function onCheckin(a) {
+  const res = await checkinAppointment(a.id)
+  // request.js 约定:业务失败不 reject 而是返回 [] —— 不能把失败当成功
+  if (Array.isArray(res) || !res?.queueNo) {
+    ElMessage.error('签到失败,请刷新后重试')
+    return
+  }
+  a.checkedIn = true
+  a.queueNo = res.queueNo
+  ElMessage.success(`签到成功,您的排队号 ${res.queueNo}`)
+}
 
 onMounted(async () => {
   loading.value = true
