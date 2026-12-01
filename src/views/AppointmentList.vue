@@ -5,16 +5,16 @@
 
     <div v-loading="loading">
       <div v-if="list.length" class="appt-list">
-        <div v-for="a in list" :key="a.id" class="kj-card appt-card">
+        <div v-for="a in list" :key="a.id" class="kj-card appt-card" :class="{ 'is-dim': a.statusText === '已取消' || a.statusText === '已完成' }">
           <div class="appt-main">
             <div class="appt-title">
               {{ a.packageName }}
               <el-tag :type="statusType(a.statusText)" effect="light" size="small">{{ a.statusText }}</el-tag>
             </div>
             <div class="appt-meta">
-              <span><el-icon><Calendar /></el-icon> {{ a.date }} {{ a.timeSlot }}</span>
+              <span><el-icon><Calendar /></el-icon> {{ a.examDate }} {{ a.timeSlot }}</span>
               <span><el-icon><Location /></el-icon> {{ a.storeName }}</span>
-              <span><el-icon><User /></el-icon> {{ a.customerName }}</span>
+              <span><el-icon><User /></el-icon> {{ a.memberName }}</span>
             </div>
             <div class="kj-muted kj-mono" style="font-size: 12px">订单号 {{ a.orderNo }}</div>
           </div>
