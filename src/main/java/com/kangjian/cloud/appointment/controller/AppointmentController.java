@@ -4,6 +4,7 @@ import com.kangjian.cloud.appointment.dto.AppointmentCreateDTO;
 import com.kangjian.cloud.appointment.dto.AppointmentRescheduleDTO;
 import com.kangjian.cloud.checkin.entity.CheckinEntity;
 import com.kangjian.cloud.checkin.service.CheckinService;
+import com.kangjian.cloud.appointment.service.AppointmentCancelService;
 import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.appointment.service.AppointmentQueryService;
 import com.kangjian.cloud.appointment.service.AppointmentRescheduleService;
@@ -34,6 +35,7 @@ public class AppointmentController {
     private final AppointmentQueryService appointmentQueryService;
     private final AppointmentRescheduleService appointmentRescheduleService;
     private final CheckinService checkinService;
+    private final AppointmentCancelService appointmentCancelService;
 
     /** 约号:已支付订单 + 选日期时段 → 扣号源 + 生成预约单 */
     @Operation(summary = "约号")
@@ -70,5 +72,18 @@ public class AppointmentController {
     @PostMapping("/appointments/{id}/checkin")
     public R<CheckinEntity> checkin(@PathVariable Long id) {
         return R.ok(checkinService.checkin(id));
+    }
+
+    /**
+     * 取消预约(★ 不是取消订单)。
+     * 预约作废 + 号源归还,但订单保留并回到「已支付待约号」——
+     * 用户可以重新预约,或者去订单页取消订单走退款。
+     */
+    @Operation(summary = "取消预约")
+    @PostMapping("/appointments/{id}/cancel")
+    public R<Void> cancel(@PathVariable Long id,
+                          @RequestBody(required = false) java.util.Map<String, String> body) {
+        appointmentCancelService.cancel(id, body == null ? null : body.get("reason"));
+        return R.ok();
     }
 }

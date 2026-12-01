@@ -70,8 +70,11 @@ public class AppointmentCreateService {
         }
 
         // ② 幂等:这单已经约过 → 返回那张预约单
+        // ★ 只算"还有效"的预约(0待体检/1已完成/3已改约):已取消(2)的不算,
+        //   否则用户取消预约后想重新预约,会被幂等逻辑直接返回那张已取消的单
         AppointmentEntity exist = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, order.getId())
+                .in(AppointmentEntity::getStatus, java.util.List.of(0, 1, 3))
                 .last("limit 1"));
         if (exist != null) {
             log.info("[预约] 幂等命中 orderNo={} apptNo={}", order.getOrderNo(), exist.getApptNo());
