@@ -83,9 +83,8 @@ public class AppointmentCreateService {
             throw new BizException("只有已支付的订单可以预约体检");
         }
 
-                // ④ 身份证:只做去空格处理(不做校验位校验,方便演示/测试数据)
-        String idCard = dto.getIdCard().trim();
-        String idCardMask = maskIdCard(idCard);
+        // ④ 体检人(姓名 + 手机号),用于门店核验与防重复预约
+        String memberName = dto.getMemberName().trim();
         String phone = dto.getPhone().trim();
 
         // ⑤ 取订单明细第一条(一单一套餐一人)
@@ -110,7 +109,8 @@ public class AppointmentCreateService {
         Long dup = appointmentMapper.selectCount(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getStoreId, order.getStoreId())
                 .eq(AppointmentEntity::getExamDate, examDate)
-                .eq(AppointmentEntity::getMemberIdCardMask, idCardMask)
+                .eq(AppointmentEntity::getMemberName, memberName)
+                .eq(AppointmentEntity::getMemberPhone, phone)
                 .in(AppointmentEntity::getStatus, List.of(0, 1)));
         if (dup != null && dup > 0) {
             throw new BizException("该体检人当天在这家门店已有预约,请勿重复预约");
@@ -138,8 +138,7 @@ public class AppointmentCreateService {
         appt.setOrderId(order.getId());
         appt.setOrderItemId(item.getId());
         appt.setCustomerId(customerId);
-        appt.setMemberName(dto.getMemberName().trim());
-        appt.setMemberIdCardMask(idCardMask);
+        appt.setMemberName(memberName);
         appt.setMemberPhone(phone);
         appt.setStoreId(order.getStoreId());
         appt.setPackageId(item.getPackageId());
@@ -158,14 +157,6 @@ public class AppointmentCreateService {
         log.info("[预约] 成功 apptNo={} orderNo={} member={} date={} slot={}",
                 appt.getApptNo(), order.getOrderNo(), appt.getMemberName(), examDate, dto.getTimeSlot());
         return toVO(appt, order);
-    }
-
-    /** 身份证脱敏:前 3 + *** + 后 4 */
-    static String maskIdCard(String s) {
-        if (s == null || s.length() < 8) {
-            return s;
-        }
-        return s.substring(0, 3) + "***" + s.substring(s.length() - 4);
     }
 
     /** 手机号脱敏 */
@@ -214,7 +205,6 @@ public class AppointmentCreateService {
                 .storeName(store == null ? null : store.getName())
                 .packageName(pkg == null ? null : pkg.getName())
                 .memberName(a.getMemberName())
-                .memberIdCard(a.getMemberIdCardMask())
                 .memberPhone(maskPhone(a.getMemberPhone()))
                 .status(a.getStatus())
                 .statusText(statusText(a.getStatus()))

@@ -107,7 +107,6 @@ public class AppointmentQueryService {
                 .storeName(storeName)
                 .packageName(packageName)
                 .memberName(a.getMemberName())
-                .memberIdCard(a.getMemberIdCardMask())
                 .memberPhone(AppointmentCreateService.maskPhone(a.getMemberPhone()))
                 .status(a.getStatus())
                 .statusText(AppointmentCreateService.statusText(a.getStatus()))

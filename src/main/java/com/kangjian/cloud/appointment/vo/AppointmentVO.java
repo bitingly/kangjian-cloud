@@ -50,10 +50,6 @@ public class AppointmentVO {
 
     @Schema(description = "体检人", example = "张三")
     private String memberName;
-
-    @Schema(description = "体检人身份证(脱敏)", example = "130***1234")
-    private String memberIdCard;
-
     @Schema(description = "体检人手机号(脱敏)", example = "138****1234")
     private String memberPhone;
 
