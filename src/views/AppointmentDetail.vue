@@ -15,7 +15,7 @@
                 <el-descriptions-item label="体检套餐">{{ appt.packageName }}</el-descriptions-item>
                 <el-descriptions-item label="体检人">{{ appt.customerName }}</el-descriptions-item>
                 <el-descriptions-item label="门店">{{ appt.storeName }}</el-descriptions-item>
-                <el-descriptions-item label="预约时间">{{ appt.date }} {{ appt.timeSlot }}</el-descriptions-item>
+                <el-descriptions-item label="预约时间">{{ appt.examDate }} {{ appt.timeSlot }}</el-descriptions-item>
                 <el-descriptions-item label="订单号">
                   <span class="kj-mono">{{ appt.orderNo }}</span>
                 </el-descriptions-item>
@@ -83,8 +83,9 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { QuestionFilled } from '@element-plus/icons-vue'
-import { getAppointment } from '@/api/appointment'
+import { getAppointment, rescheduleAppointment } from '@/api/appointment'
 import { listSchedules } from '@/api/package'
+import { cancelOrder } from '@/api/order'
 import { statusType } from '@/utils/format'
 
 const route = useRoute()
@@ -100,7 +101,7 @@ async function load() {
   loading.value = true
   try {
     appt.value = await getAppointment(route.params.id)
-    form.date = appt.value.date
+    form.date = appt.value.examDate
     form.slot = appt.value.timeSlot
     loadSlots()
   } finally {
@@ -109,19 +110,23 @@ async function load() {
 }
 
 async function loadSlots() {
-  if (!form.date) return
-  slots.value = await listSchedules({ packageId: 1, date: form.date })
+  if (!form.date || !appt.value?.packageId) return
+  // ★ 用这条预约自己的套餐和门店查号源(写死 packageId=1 会查到别人的时段)
+  slots.value = await listSchedules({
+    packageId: appt.value.packageId,
+    storeId: appt.value.storeId,
+    date: form.date,
+  })
 }
 
 async function onChange() {
   if (!form.slot) return ElMessage.warning('请选择新时段')
   saving.value = true
   try {
-    // 真实后端:PUT /c/appointments/:id { date, timeSlot }
-    appt.value.date = form.date
-    appt.value.timeSlot = form.slot
-    appt.value.checkinCode = 'A' + Math.floor(1000 + Math.random() * 9000)
-    ElMessage.success('改约成功,签到码已更新')
+    // 后端会:先扣新号 → 还旧号 → 改预约单(任一步失败整单回滚)
+    await rescheduleAppointment(route.params.id, { date: form.date, timeSlot: form.slot })
+    ElMessage.success('改约成功')
+    await load()
   } finally {
     saving.value = false
   }
@@ -129,8 +134,9 @@ async function onChange() {
 
 async function onCancel() {
   await ElMessageBox.confirm('取消后号源会释放给其他人,确定取消?', '提示', { type: 'warning' })
-  appt.value.status = '已取消'
-  ElMessage.success('已取消预约')
+  // ★ 预约是订单的一部分:走「取消订单」接口,后端会同步取消预约并归还号源
+  await cancelOrder(appt.value.orderNo, '用户取消预约')
+  ElMessage.success('已取消,号源已释放')
   setTimeout(() => router.push('/appointments'), 600)
 }
 
