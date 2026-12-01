@@ -3,7 +3,6 @@ package com.kangjian.cloud.controller;
 import com.kangjian.cloud.security.UserContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.Map;
 

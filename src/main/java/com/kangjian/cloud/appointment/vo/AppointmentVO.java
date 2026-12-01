@@ -14,7 +14,8 @@ import java.time.LocalDateTime;
  *
  * ★ 字段名对齐前端:
  *     checkinCode  → 前端弹窗里的"签到码:xxxxxx"(表里没有,取预约单号后 6 位)
- *     status       → 中文文字,statusCode → 数字
+ *     status       → 数字状态码(0待体检/1已完成/2已取消/3已改约),给需要判断/样式的地方
+ *     statusText   → 状态中文文字(前端标签/筛选读的是这个)
  */
 @Data
 @Builder

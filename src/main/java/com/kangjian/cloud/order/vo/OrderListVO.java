@@ -29,7 +29,7 @@ public class OrderListVO {
     @Schema(description = "状态文字", example = "待支付")
     private String status;
 
-    @Schema(description = "状态码 0待支付 1已支付 2已预约 3已完成 4已取消 5退款中", example = "0")
+    @Schema(description = "状态码 0待支付 1已支付 2已预约 3已完成 4已取消", example = "0")
     private Integer statusCode;
 
     @Schema(description = "下单时间", example = "2026-11-23T16:20:52")

@@ -17,17 +17,16 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "kj.pay")
 public class PayProperties {
 
-    /** 当前渠道:mock | alipay */
-    @Value("${channel:mock}")
+    /** 当前渠道:mock | alipay(值由 @ConfigurationProperties 从 kj.pay.channel 绑定) */
     private String channel;
 
-    /** 支付单超时(分钟) */
-    @Value("${timeout-minutes:30}")
+    /** 支付单超时(分钟)(值由 @ConfigurationProperties 从 kj.pay.timeout-minutes 绑定) */
     private Integer timeoutMinutes;
-    /** 支付宝配置 */
+
     /** 支付完成后跳回的前端页面(return_url 处理完会 302 到这里) */
     private String frontUrl = "http://localhost:5173/orders";
 
+    /** 支付宝配置 */
     private Alipay alipay = new Alipay();
 
     @Data

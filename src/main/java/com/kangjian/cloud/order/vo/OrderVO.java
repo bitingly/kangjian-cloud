@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 @Data
 @Builder
 public class OrderVO {
-    @Schema(description = "订单ID")
+    @Schema(description = "订单号", example = "KJ20261127123456789")
     private String orderNo;
     @Schema(description = "订单总金额")
     private BigDecimal totalAmount;
