@@ -1,7 +1,7 @@
 <template>
   <div v-loading="loading" class="kj-container">
     <h1 class="kj-page-title">个人中心</h1>
-    <p class="kj-page-sub">管理你的基本资料与家庭成员</p>
+    <p class="kj-page-sub">管理你的基本资料</p>
 
     <el-row :gutter="16">
       <el-col :xs="24" :md="15">
@@ -55,23 +55,9 @@
             <div class="quick-item" @click="$router.push('/reports')">
               <el-icon><Document /></el-icon><span>我的报告</span><el-icon class="arrow"><ArrowRight /></el-icon>
             </div>
-            <div class="quick-item" @click="$router.push('/profile/family')">
-              <el-icon><UserFilled /></el-icon><span>家庭成员</span><el-icon class="arrow"><ArrowRight /></el-icon>
-            </div>
           </div>
         </div>
 
-        <div class="kj-card">
-          <div class="kj-card-head"><span>画像标签</span></div>
-          <div class="kj-card-body">
-            <div class="tag-list">
-              <el-tag v-for="t in tags" :key="t" type="success" effect="plain">{{ t }}</el-tag>
-            </div>
-            <p class="kj-muted" style="font-size: 12.5px; margin-top: 10px">
-              标签由后台按体检历史自动打标(JSON 存储),供客户 360 视图使用
-            </p>
-          </div>
-        </div>
       </el-col>
     </el-row>
   </div>
@@ -89,7 +75,6 @@ const editing = ref(false)
 const form = reactive({
   name: '', phone: '', idCard: '', gender: 1, birthday: '', memberLevelName: '',
 })
-const tags = ref(['入职体检', '关注肝功能', '常约裕华店'])
 
 async function onSave() {
   saving.value = true

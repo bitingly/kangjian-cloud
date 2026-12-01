@@ -29,7 +29,6 @@ const routes = [
       { path: 'reports', name: 'reports', component: () => import('@/views/ReportList.vue'), meta: { title: '我的报告', auth: true } },
       { path: 'reports/:id', name: 'report-detail', component: () => import('@/views/ReportDetail.vue'), meta: { title: '报告详情', auth: true } },
       { path: 'profile', name: 'profile', component: () => import('@/views/Profile.vue'), meta: { title: '个人中心', auth: true } },
-      { path: 'profile/family', name: 'family', component: () => import('@/views/Family.vue'), meta: { title: '家庭成员', auth: true } },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
