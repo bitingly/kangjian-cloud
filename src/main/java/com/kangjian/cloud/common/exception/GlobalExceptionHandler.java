@@ -4,6 +4,7 @@ import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -22,8 +23,12 @@ public class GlobalExceptionHandler {
     /** ① 业务异常(你自己 throw 的) */
     @ExceptionHandler(BizException.class)
     public R<Void> handleBiz(BizException e) {
-        log.warn("业务异常: {}", e.getMessage());
-        return R.fail(e.getCode(), e.getMessage());
+        // ★ P1-15:msg 为空时抛兜底文案 —— 以前会把 {"code":400,"msg":null} 甩给前端,
+        //   前端 body.msg || '请求失败' 只能弹"请求失败",排查时什么都看不到。
+        // ★ code 用异常自己带的(BizException(String) 仍然是 400,已有接口的返回码不变)
+        String msg = StringUtils.hasText(e.getMessage()) ? e.getMessage() : BizException.DEFAULT_MSG;
+        log.warn("业务异常: code={} msg={}", e.getCode(), msg);
+        return R.fail(e.getCode(), msg);
     }
 
     /** ② 参数校验失败(@Valid) */
@@ -73,7 +78,7 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * ⑧ 并发撞唯一索引(uk_customer_email/uk_customer_username、uk_order_idem、
+     * ⑧ 并发撞唯一索引(uk_customer_email/uk_customer_username、uk_order_customer_idem、
      *    uk_checkin_appt、uk_refund_no、uk_order_no/uk_pay_no...)
      *    必须排在兜底 Exception 之前被选中:这是"重试就好"的业务冲突,不是系统故障,
      *    别让用户看到 500"服务器开小差了"。完整的 SQL 约束信息只进日志。

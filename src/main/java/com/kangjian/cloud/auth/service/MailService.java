@@ -1,5 +1,6 @@
 package com.kangjian.cloud.auth.service;
 
+import com.kangjian.cloud.common.util.MaskUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -77,11 +78,8 @@ public class MailService {
         }
     }
 
+    /** 日志脱敏:统一走 MaskUtil(P1-11,本类原来也有一份 at<=2 的私有实现) */
     private static String mask(String email) {
-        int at = email.indexOf('@');
-        if (at <= 2) {
-            return "***" + email.substring(Math.max(0, at));
-        }
-        return email.substring(0, 2) + "***" + email.substring(at);
+        return MaskUtil.maskEmail(email);
     }
 }

@@ -18,7 +18,8 @@ import java.time.LocalDateTime;
  * ★ 继承 BaseEntity:create_time / update_time / deleted 都在父类里
  *   (deleted 有 @TableLogic,所以订单是【逻辑删除】—— 交易凭证不能物理删)
  * ★ id 必须自己声明 —— BaseEntity 里没有 id
- * ★ idempotent_key 上有唯一索引 uk_order_idem,是防重复下单的最后一道关
+ * ★ idempotent_key 上有唯一索引 uk_order_customer_idem(customer_id, idempotent_key),
+ *   是防重复下单的最后一道关;带上 customer_id 是为了不让不同用户互相撞键/串单(P1-1)
  */
 @Data
 @TableName("oms_order")

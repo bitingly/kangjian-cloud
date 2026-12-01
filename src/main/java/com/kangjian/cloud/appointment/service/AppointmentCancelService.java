@@ -43,8 +43,9 @@ public class AppointmentCancelService {
         if (appt == null) {
             throw new BizException("预约不存在");
         }
-        if (!Integer.valueOf(0).equals(appt.getStatus())) {
-            throw new BizException("只有待体检的预约可以取消");
+        // ★ P1-8:改约后 status=3,取消也必须放行(3 仍然是没体检的有效预约)
+        if (!Integer.valueOf(0).equals(appt.getStatus()) && !Integer.valueOf(3).equals(appt.getStatus())) {
+            throw new BizException("该预约当前状态不可取消(已取消/已完成)");
         }
 
         // ① 预约单 → 已取消

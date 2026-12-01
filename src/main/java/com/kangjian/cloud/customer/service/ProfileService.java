@@ -1,6 +1,7 @@
 package com.kangjian.cloud.customer.service;
 
 import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.common.util.MaskUtil;
 import com.kangjian.cloud.customer.dto.ProfileUpdateDTO;
 import com.kangjian.cloud.customer.entity.CustomerEntity;
 import com.kangjian.cloud.customer.mapper.CustomerMapper;
@@ -36,24 +37,19 @@ public class ProfileService {
         };
     }
 
-    /** 手机号脱敏:138****8000 */
-    static String maskPhone(String phone) {
-        if (!StringUtils.hasText(phone) || phone.length() < 7) {
-            return phone;
-        }
-        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
-    }
+    /* 性别:★ 以库为准(V1__init.sql `gender` TINYINT '0未知 1男 2女') */
+    private static final int GENDER_UNKNOWN = 0;
+    private static final int GENDER_MALE    = 1;
+    private static final int GENDER_FEMALE  = 2;
 
-    /** 邮箱脱敏:ab***@qq.com */
-    static String maskEmail(String email) {
-        if (!StringUtils.hasText(email)) {
-            return email;
+    /** 合法值 {0,1,2};越界一律拒绝,不再原样落库(P1-13) */
+    static void checkGender(Integer gender) {
+        if (gender == null) {
+            return;
         }
-        int at = email.indexOf('@');
-        if (at <= 1) {
-            return email;
+        if (gender != GENDER_UNKNOWN && gender != GENDER_MALE && gender != GENDER_FEMALE) {
+            throw new BizException("性别取值不合法");
         }
-        return email.substring(0, Math.min(2, at)) + "***" + email.substring(at);
     }
 
     public ProfileVO getProfile() {
@@ -64,13 +60,13 @@ public class ProfileService {
         }
         return ProfileVO.builder()
                 .name(displayName(c))
-                .phone(maskPhone(c.getPhone()))
+                .phone(MaskUtil.maskPhone(c.getPhone()))
                 .idCard(c.getIdCardMask())
                 .gender(c.getGender())
                 .birthday(c.getBirthday() == null ? null : c.getBirthday().toString())
                 .memberLevelName(levelName(c.getLevel()))
                 .level(c.getLevel())
-                .email(maskEmail(c.getEmail()))
+                .email(MaskUtil.maskEmail(c.getEmail()))
                 .build();
     }
 
@@ -84,6 +80,7 @@ public class ProfileService {
             update.setRealName(dto.getName().trim());
         }
         if (dto.getGender() != null) {
+            checkGender(dto.getGender());
             update.setGender(dto.getGender());
         }
         if (StringUtils.hasText(dto.getBirthday())) {

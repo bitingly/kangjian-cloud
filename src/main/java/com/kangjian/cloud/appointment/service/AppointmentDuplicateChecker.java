@@ -1,0 +1,63 @@
+package com.kangjian.cloud.appointment.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.kangjian.cloud.appointment.entity.AppointmentEntity;
+import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
+import com.kangjian.cloud.common.exception.BizException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * "同一体检人、同一天、同一家门店不能有两张有效预约" —— 约号和改约共用的业务规则。
+ *
+ * ★ 为什么抽出来:改约原来完全没校验(见 P1-7),把 B 从高新店改到中心店,
+ *   就会出现张三同一天在中心店有两张有效预约 —— 两条号被同一个人占着。
+ *
+ * ★ 哪些状态算"有效":
+ *     0 待体检 / 1 已完成 / 3 已改约 —— 都还占着那天的号,所以都算;
+ *     2 已取消 不算(取消了号源已经还回去了)。
+ *   特别注意 3:改约后本单状态就是 3,如果不算 3,
+ *   用户就能在改约成功后再约一张同店同日的单子,重复校验形同虚设。
+ */
+@Component
+@RequiredArgsConstructor
+public class AppointmentDuplicateChecker {
+
+    /** 占用号源的状态:待体检 / 已完成 / 已改约 */
+    public static final List<Integer> ACTIVE_STATUS = List.of(0, 1, 3);
+
+    private final AppointmentMapper appointmentMapper;
+
+    /**
+     * 校验"同一体检人同一天同一门店"是否已有有效预约,有则抛业务异常。
+     *
+     * @param excludeAppointmentId 改约时传自己的 id(自己不能算重复);约号时传 null
+     */
+    public void assertNoDuplicate(Long storeId, LocalDate examDate, String memberName,
+                                  String memberPhone, Long excludeAppointmentId) {
+        if (storeId == null || examDate == null || !StringUtils.hasText(memberName)) {
+            // 关键字段缺失时不做判断(宁可放过,也不要误杀正常预约)
+            return;
+        }
+        LambdaQueryWrapper<AppointmentEntity> wrapper = new LambdaQueryWrapper<AppointmentEntity>()
+                .eq(AppointmentEntity::getStoreId, storeId)
+                .eq(AppointmentEntity::getExamDate, examDate)
+                .eq(AppointmentEntity::getMemberName, memberName.trim())
+                .in(AppointmentEntity::getStatus, ACTIVE_STATUS);
+        // ★ 手机号是老的核验字段,历史数据可能为空:为空就不作为条件,免得 `phone = null` 恒不命中
+        if (StringUtils.hasText(memberPhone)) {
+            wrapper.eq(AppointmentEntity::getMemberPhone, memberPhone.trim());
+        }
+        if (excludeAppointmentId != null) {
+            wrapper.ne(AppointmentEntity::getId, excludeAppointmentId);
+        }
+        Long dup = appointmentMapper.selectCount(wrapper);
+        if (dup != null && dup > 0) {
+            throw new BizException("该体检人当天在这家门店已有预约,请勿重复预约");
+        }
+    }
+}

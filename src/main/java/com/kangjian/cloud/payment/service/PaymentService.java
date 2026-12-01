@@ -21,6 +21,8 @@ import org.springframework.util.StringUtils;
 
 import java.util.concurrent.ThreadLocalRandom;
 
+import java.math.BigDecimal;
+
 import java.time.format.DateTimeFormatter;
 
 import java.time.LocalDateTime;
@@ -169,7 +171,29 @@ public class PaymentService {
         return channels.get(code.trim().toLowerCase(Locale.ROOT));
     }
 
+    /** 不带渠道实收金额的入账(老调用方):等价于 markPaid(payNo, tradeNo, null) */
     private void markPaid(String payNo, String tradeNo) {
+        markPaid(payNo, tradeNo, null);
+    }
+
+    /**
+     * 支付成功处理(P1-19:入账前必须校验金额)。
+     *
+     * 老问题:这里只要走到就无条件把支付单置成功、订单置已支付,
+     *         没有任何地方比对过"渠道实收金额"和"订单应付金额",
+     *         于是一旦渠道侧金额可被改小(或者以后接了一个不校验金额的渠道),
+     *         就会出现"付 1 分钱、订单标已支付"。
+     *
+     * @param paidAmount 渠道回传的【实收金额】。
+     *                   当前 alipay / mock 两个渠道的 queryPaid() 只返回 boolean,拿不到金额,
+     *                   所以调用方一般传 null,此时退化成两条一致性校验:
+     *                     ① 支付单金额必须合法(非空、非负)
+     *                     ② 支付单金额必须 == 订单应付金额(对不上就是数据被改过/串单)
+     *                   ★ 以后渠道能给出实收金额(支付宝 notify 的 total_amount /
+     *                     alipay.trade.query 的 total_amount),一定要传进来,那时
+     *                     "付 1 分钱标已支付"才真正堵死。
+     */
+    private void markPaid(String payNo, String tradeNo, BigDecimal paidAmount) {
         // ① 查支付单
         PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
                 .eq(PaymentEntity::getPayNo, payNo)
@@ -184,7 +208,34 @@ public class PaymentService {
             return;
         }
 
-        // ③ 更新支付单
+        // ③ ★ 金额校验(P1-19):该收多少,记录里必须是多少
+        BigDecimal expect = payment.getAmount();
+        if (expect == null || expect.signum() < 0) {
+            log.error("[支付] 支付单金额非法,拒绝入账 payNo={} amount={}", payNo, expect);
+            throw new BizException("支付金额异常,已拒绝入账");
+        }
+
+        // ③.1 渠道实收 vs 应付(只有调用方真的拿到实收金额时才校验)
+        if (paidAmount != null && paidAmount.compareTo(expect) != 0) {
+            log.error("[支付] 渠道实收金额与应付不一致,拒绝入账 payNo={} 应付={} 实收={}",
+                    payNo, expect, paidAmount);
+            throw new BizException("支付金额与订单应付金额不一致,已拒绝入账");
+        }
+
+        // ③.2 支付单金额 vs 订单应付金额:两边对不上 = 数据被改过或串了单,一律不入账
+        OrderEntity order = orderMapper.selectById(payment.getOrderId());
+        if (order == null) {
+            log.error("[支付] 支付单关联的订单不存在,拒绝入账 payNo={} orderId={}",
+                    payNo, payment.getOrderId());
+            throw new BizException("订单不存在,已拒绝入账");
+        }
+        if (order.getPayAmount() == null || order.getPayAmount().compareTo(expect) != 0) {
+            log.error("[支付] 支付单金额与订单应付金额不一致,拒绝入账 payNo={} orderNo={} 订单应付={} 支付单={}",
+                    payNo, payment.getOrderNo(), order.getPayAmount(), expect);
+            throw new BizException("支付金额与订单应付金额不一致,已拒绝入账");
+        }
+
+        // ④ 更新支付单
         PaymentEntity paymentUpdate = new PaymentEntity();
         paymentUpdate.setId(payment.getId());
         paymentUpdate.setStatus(1);                        // 1 成功
@@ -192,7 +243,7 @@ public class PaymentService {
         paymentUpdate.setNotifyTime(LocalDateTime.now());
         paymentMapper.updateById(paymentUpdate);
 
-        // ④ 更新订单(和上一步在同一个事务里)
+        // ⑤ 更新订单(和上一步在同一个事务里)
         OrderEntity orderUpdate = new OrderEntity();
         orderUpdate.setId(payment.getOrderId());
         orderUpdate.setStatus(1);                          // 已支付待约号
@@ -202,8 +253,8 @@ public class PaymentService {
         orderUpdate.setPayTime(LocalDateTime.now());
         orderMapper.updateById(orderUpdate);
 
-        log.info("[支付] 入账成功 payNo={} orderNo={} tradeNo={}",
-                payNo, payment.getOrderNo(), tradeNo);
+        log.info("[支付] 入账成功 payNo={} orderNo={} tradeNo={} amount={}",
+                payNo, payment.getOrderNo(), tradeNo, expect);
     }
     private String nextPayNo() {
         return "P" + LocalDateTime.now().format(PAY_NO_FMT)

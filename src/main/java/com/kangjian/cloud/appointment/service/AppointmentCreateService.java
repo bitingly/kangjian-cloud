@@ -55,6 +55,8 @@ public class AppointmentCreateService {
     private final ScheduleMapper scheduleMapper;
     private final PackageMapper packageMapper;
     private final StoreMapper storeMapper;
+    /** "同一体检人同一天同一门店不能重复预约" —— 和改约共用同一条规则 */
+    private final AppointmentDuplicateChecker duplicateChecker;
 
     @Transactional(rollbackFor = Exception.class)
     public AppointmentVO create(AppointmentCreateDTO dto) {
@@ -86,9 +88,10 @@ public class AppointmentCreateService {
             throw new BizException("只有已支付的订单可以预约体检");
         }
 
-        // ④ 体检人(姓名 + 手机号),用于门店核验与防重复预约
+        // ④ 体检人(姓名 + 身份证 + 手机号),用于门店核验与防重复预约
         String memberName = dto.getMemberName().trim();
         String phone = dto.getPhone().trim();
+        String idCardMask = maskIdCard(dto.getIdCard());
 
         // ⑤ 取订单明细第一条(一单一套餐一人)
         List<OrderItemEntity> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItemEntity>()
@@ -108,16 +111,8 @@ public class AppointmentCreateService {
             throw new BizException("体检日期格式不正确");
         }
 
-        // ⑦ ★ 同一体检人同一天同门店不能重复预约(实名制的业务规则)
-        Long dup = appointmentMapper.selectCount(new LambdaQueryWrapper<AppointmentEntity>()
-                .eq(AppointmentEntity::getStoreId, order.getStoreId())
-                .eq(AppointmentEntity::getExamDate, examDate)
-                .eq(AppointmentEntity::getMemberName, memberName)
-                .eq(AppointmentEntity::getMemberPhone, phone)
-                .in(AppointmentEntity::getStatus, List.of(0, 1)));
-        if (dup != null && dup > 0) {
-            throw new BizException("该体检人当天在这家门店已有预约,请勿重复预约");
-        }
+        // ⑦ ★ 同一体检人同一天同门店不能重复预约(实名制的业务规则,和改约共用)
+        duplicateChecker.assertNoDuplicate(order.getStoreId(), examDate, memberName, phone, null);
 
         ScheduleEntity schedule = scheduleMapper.selectOne(new LambdaQueryWrapper<ScheduleEntity>()
                 .eq(ScheduleEntity::getPackageId, item.getPackageId())
@@ -142,6 +137,7 @@ public class AppointmentCreateService {
         appt.setOrderItemId(item.getId());
         appt.setCustomerId(customerId);
         appt.setMemberName(memberName);
+        appt.setMemberIdCardMask(idCardMask);
         appt.setMemberPhone(phone);
         appt.setStoreId(order.getStoreId());
         appt.setPackageId(item.getPackageId());
@@ -168,6 +164,28 @@ public class AppointmentCreateService {
             return phone;
         }
         return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    /**
+     * 身份证脱敏:110101199003071234 → 110********1234。
+     *
+     * ★ 只留前 3 后 4,中间固定 8 个星号:落库长度恒为 15,不会超 member_id_card_mask VARCHAR(20)
+     * ★ 绝不落明文(《个人信息保护法》把身份证算敏感个人信息);也不在这里校验 18 位,
+     *   护照/港澳台证件也要能填(见 AppointmentCreateDTO 的注释)
+     */
+    static String maskIdCard(String idCard) {
+        if (idCard == null) {
+            return null;
+        }
+        String s = idCard.trim().toUpperCase();
+        if (s.isEmpty()) {
+            return null;
+        }
+        if (s.length() <= 8) {
+            // 太短没法"留头留尾",整段打码,也不落明文
+            return "****";
+        }
+        return s.substring(0, 3) + "********" + s.substring(s.length() - 4);
     }
 
     private String nextApptNo() {
@@ -211,6 +229,7 @@ public class AppointmentCreateService {
                 .packageName(pkg == null ? null : pkg.getName())
                 .memberName(a.getMemberName())
                 .memberPhone(maskPhone(a.getMemberPhone()))
+                .memberIdCard(a.getMemberIdCardMask())
                 .status(a.getStatus())
                 .statusText(statusText(a.getStatus()))
                 .createTime(a.getCreateTime())

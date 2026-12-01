@@ -50,9 +50,19 @@ public class ReportQueryService {
         };
     }
 
-    /** 下载文件名:报告号 + .pdf */
-    static String fileName(ReportEntity r) {
-        return (r.getReportNo() == null ? "report" : r.getReportNo()) + ".pdf";
+    /**
+     * 下载文件名:报告号 + .txt
+     *
+     * ★ P1-9:以前这里是 reportNo + ".pdf",而 ReportController.download 实际发的是
+     *   text/plain + ".txt",前端按钮又写"下载 docx" —— 三处说法互相打架。
+     *   现在统一成【UTF-8 纯文本(.txt)的演示版导出】:
+     *     · 报告列表 / 详情展示的 fileName  = xxx.txt
+     *     · 后端实际下载的 Content-Type     = text/plain;charset=UTF-8
+     *     · 前端按钮文案                    = "下载报告(.txt)"
+     *   要升级成 PDF 时,改这一个方法和 ReportController.download 两处,再同步前端文案即可。
+     */
+    public static String fileName(ReportEntity r) {
+        return (r.getReportNo() == null ? "report" : r.getReportNo()) + ".txt";
     }
 
     public List<ReportVO> list() {

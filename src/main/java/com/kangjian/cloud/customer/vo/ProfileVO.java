@@ -27,7 +27,7 @@ public class ProfileVO {
     @Schema(description = "身份证(脱敏)", example = "110***1234")
     private String idCard;
 
-    @Schema(description = "性别 1男 0女", example = "1")
+    @Schema(description = "性别 0未知 1男 2女", example = "1")
     private Integer gender;
 
     @Schema(description = "生日 yyyy-MM-dd", example = "2003-05-12")

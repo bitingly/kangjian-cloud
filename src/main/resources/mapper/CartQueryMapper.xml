@@ -12,6 +12,14 @@
            available  没有套餐 / status!=1 -> false(前端可据此置灰)
         ★ IF(条件, A, B):条件为 NULL 时也走 B,所以不会被 NULL 传染
         ★ NULLIF(x,'') :空字符串也当成 NULL,交给 COALESCE 兜底
+
+        ★ P1-20:JOIN 条件必须带 p.deleted = 0
+          pms_package 继承 BaseEntity,deleted 上有 @TableLogic —— 但 MyBatis-Plus 的
+          逻辑删除【只对它自己生成的 SQL 生效】,手写 XML 里必须自己写。
+          漏了会出现:运营下架并逻辑删除一个套餐后,已经加购的用户还能看到它的名字和价格
+          (status != 1 只让 available=false、price=0,名称仍然会被带出来)。
+          加了 deleted = 0 之后,被删套餐在 LEFT JOIN 里变成 NULL,
+          正好落进上面那 4 处兜底:名称"套餐已下架"、cover "?"、price 0、available false。
       -->
     <select id="selectCartWithPackage" resultType="com.kangjian.cloud.cart.vo.CartVO">
         SELECT c.id,
@@ -24,7 +32,7 @@
         IF(p.status = 1, COALESCE(p.price, 0), 0)        AS price,
         IF(p.status = 1, TRUE, FALSE)                   AS available
         FROM oms_cart c
-        LEFT JOIN pms_package p ON p.id = c.package_id
+        LEFT JOIN pms_package p ON p.id = c.package_id AND p.deleted = 0
         WHERE c.customer_id = #{customerId}
         ORDER BY c.update_time DESC, c.id DESC
     </select>

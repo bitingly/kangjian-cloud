@@ -39,7 +39,8 @@ public class OrderCreateDTO {
 
     /**
      * ★ 幂等键:前端进入结算页时生成一次,重复点击"提交订单"复用同一个。
-     * 后端 oms_order 上有唯一索引 uk_order_idem,同一个 key 只会产生一笔订单。
+     * 后端 oms_order 上有唯一索引 uk_order_customer_idem(customer_id, idempotent_key),
+     * 同一个用户用同一个 key 只会产生一笔订单;不同用户之间互不影响(P1-1)。
      */
     @NotBlank(message = "请求无效,请刷新页面后重试")
     @Size(max = 64, message = "幂等键过长")
