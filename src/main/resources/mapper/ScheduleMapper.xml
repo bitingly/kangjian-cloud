@@ -30,4 +30,12 @@
            AND booked + #{count} &lt;= capacity
     </update>
 
+    <!-- 还号:booked - count,不允许减成负数 -->
+    <update id="release">
+        UPDATE pms_schedule
+           SET booked = booked - #{count}
+         WHERE id = #{id}
+           AND booked &gt;= #{count}
+    </update>
+
 </mapper>

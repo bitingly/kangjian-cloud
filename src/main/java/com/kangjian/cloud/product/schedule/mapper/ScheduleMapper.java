@@ -16,6 +16,9 @@ public interface ScheduleMapper extends BaseMapper<ScheduleEntity> {
                                               @Param("from") LocalDate from,
                                               @Param("to") LocalDate to);
 
+    /** 还号(取消预约/改约时用):booked - count,不允许扣成负数 */
+    int release(@Param("id") Long id, @Param("count") int count);
+
     /** 下单扣号源:条件更新,余量不够时更新 0 行,由上层抛异常并回滚订单 */
     int book(@Param("id") Long id, @Param("count") int count);
 }
