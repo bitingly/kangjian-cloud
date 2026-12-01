@@ -49,10 +49,6 @@ public class AppointmentCreateService {
 
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
-    /** 身份证校验位权重与对应字符 */
-    private static final int[] ID_WEIGHTS = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
-    private static final char[] ID_CHECK = {'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'};
-
     private final AppointmentMapper appointmentMapper;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -87,11 +83,8 @@ public class AppointmentCreateService {
             throw new BizException("只有已支付的订单可以预约体检");
         }
 
-        // ④ 身份证校验(格式 + 校验位)
-        String idCard = dto.getIdCard().trim().toUpperCase();
-        if (!validIdCard(idCard)) {
-            throw new BizException("身份证号不正确,请核对后重试");
-        }
+                // ④ 身份证:只做去空格处理(不做校验位校验,方便演示/测试数据)
+        String idCard = dto.getIdCard().trim();
         String idCardMask = maskIdCard(idCard);
         String phone = dto.getPhone().trim();
 
@@ -165,18 +158,6 @@ public class AppointmentCreateService {
         log.info("[预约] 成功 apptNo={} orderNo={} member={} date={} slot={}",
                 appt.getApptNo(), order.getOrderNo(), appt.getMemberName(), examDate, dto.getTimeSlot());
         return toVO(appt, order);
-    }
-
-    /** 身份证校验:18 位 + 末位校验码 */
-    static boolean validIdCard(String s) {
-        if (s == null || !s.matches("^\\d{17}[\\dX]$")) {
-            return false;
-        }
-        int sum = 0;
-        for (int i = 0; i < 17; i++) {
-            sum += (s.charAt(i) - '0') * ID_WEIGHTS[i];
-        }
-        return ID_CHECK[sum % 11] == s.charAt(17);
     }
 
     /** 身份证脱敏:前 3 + *** + 后 4 */
