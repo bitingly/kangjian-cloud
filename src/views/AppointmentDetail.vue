@@ -83,7 +83,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { QuestionFilled } from '@element-plus/icons-vue'
-import { getAppointment, rescheduleAppointment } from '@/api/appointment'
+import { getAppointment, rescheduleAppointment, cancelAppointment } from '@/api/appointment'
 import { listSchedules } from '@/api/package'
 import { cancelOrder } from '@/api/order'
 import { statusType } from '@/utils/format'
@@ -133,11 +133,15 @@ async function onChange() {
 }
 
 async function onCancel() {
-  await ElMessageBox.confirm('取消后号源会释放给其他人,确定取消?', '提示', { type: 'warning' })
-  // ★ 预约是订单的一部分:走「取消订单」接口,后端会同步取消预约并归还号源
-  await cancelOrder(appt.value.orderNo, '用户取消预约')
-  ElMessage.success('已取消,号源已释放')
-  setTimeout(() => router.push('/appointments'), 600)
+  await ElMessageBox.confirm(
+    '取消预约后号源会释放,但您的【订单仍然保留】(钱已付不会退)。\n\n之后可以在「我的订单」里重新预约,或者申请退款。',
+    '取消这次预约?',
+    { type: 'warning', confirmButtonText: '取消预约', cancelButtonText: '再想想' }
+  )
+  // ★ 取消的是「预约」不是「订单」:订单回到"已支付待约号",用户可以重新约或去退款
+  await cancelAppointment(route.params.id, '用户取消预约')
+  ElMessage.success('预约已取消,订单仍保留,可重新预约或申请退款')
+  setTimeout(() => router.push('/appointments'), 800)
 }
 
 onMounted(load)

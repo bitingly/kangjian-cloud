@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <h1 class="kj-page-title">我的预约</h1>
-    <p class="kj-page-sub">到店时出示签到码,前台核销后进入叫号队列</p>
+    <p class="kj-page-sub">到店时出示签到码,前台核销后进入叫号队列(取消预约后订单仍保留,可到「我的订单」重新预约或申请退款)</p>
 
     <div v-loading="loading">
       <div v-if="list.length" class="appt-list">
