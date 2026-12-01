@@ -25,7 +25,14 @@
           </div>
 
           <div class="appt-actions">
-            <el-button type="primary" plain size="small" @click="$router.push(`/appointments/${a.id}`)">详情 / 改约</el-button>
+            <el-button
+          v-if="a.statusText === '待体检' && !a.checkedIn"
+          type="success"
+          size="small"
+          @click="onCheckin(a)"
+        >到店签到</el-button>
+        <el-tag v-if="a.checkedIn" type="success" effect="plain" size="small">已签到 {{ a.queueNo }}</el-tag>
+        <el-button type="primary" plain size="small" @click="$router.push(`/appointments/${a.id}`)">详情 / 改约</el-button>
             <el-button size="small" @click="$router.push('/reports')">查看报告</el-button>
           </div>
         </div>
@@ -40,7 +47,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { Calendar, Location, User } from '@element-plus/icons-vue'
-import { listAppointments } from '@/api/appointment'
+import { listAppointments, checkinAppointment } from '@/api/appointment'
+import { ElMessage } from 'element-plus'
 import { statusType } from '@/utils/format'
 
 const loading = ref(false)
