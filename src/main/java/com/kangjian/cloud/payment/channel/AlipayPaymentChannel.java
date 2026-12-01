@@ -5,6 +5,8 @@ import com.alipay.api.AlipayClient;
 import com.alipay.api.DefaultAlipayClient;
 import com.alipay.api.request.AlipayTradePagePayRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
+import com.alipay.api.request.AlipayTradeRefundRequest;
+import com.alipay.api.response.AlipayTradeRefundResponse;
 import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.config.PayProperties;
@@ -105,5 +107,31 @@ public class AlipayPaymentChannel implements PaymentChannel {
             }
         }
         return client;
+    }
+
+    @Override
+    public RefundResult refund(RefundContext ctx) {
+        AlipayTradeRefundRequest request = new AlipayTradeRefundRequest();
+        // out_request_no = 退款请求号 = 幂等键,重复提交不会重复退钱
+        request.setBizContent("{"
+                + "\"out_trade_no\":\"" + escape(ctx.getPayNo()) + "\","
+                + "\"refund_amount\":\"" + ctx.getAmount().setScale(2, RoundingMode.HALF_UP).toPlainString() + "\","
+                + "\"out_request_no\":\"" + escape(ctx.getRefundNo()) + "\","
+                + "\"refund_reason\":\"" + escape(ctx.getReason()) + "\""
+                + "}");
+        try {
+            AlipayTradeRefundResponse response = client().execute(request);
+            if (!response.isSuccess()) {
+                log.warn("[支付宝] 退款失败 refundNo={} code={} msg={}",
+                        ctx.getRefundNo(), response.getSubCode(), response.getSubMsg());
+                return RefundResult.fail(response.getSubMsg());
+            }
+            log.info("[支付宝] 退款成功 refundNo={} tradeNo={} amount={}",
+                    ctx.getRefundNo(), response.getTradeNo(), ctx.getAmount());
+            return RefundResult.ok(response.getTradeNo());
+        } catch (AlipayApiException e) {
+            log.error("[支付宝] 退款异常 refundNo={}", ctx.getRefundNo(), e);
+            return RefundResult.fail(e.getMessage());
+        }
     }
 }

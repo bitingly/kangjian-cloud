@@ -8,6 +8,13 @@ import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.entity.RefundEntity;
 import com.kangjian.cloud.order.mapper.OrderMapper;
 import com.kangjian.cloud.order.mapper.RefundMapper;
+import com.kangjian.cloud.payment.channel.PaymentChannel;
+import com.kangjian.cloud.payment.channel.RefundContext;
+import com.kangjian.cloud.payment.channel.RefundResult;
+import com.kangjian.cloud.payment.entity.PaymentEntity;
+import com.kangjian.cloud.payment.mapper.PaymentMapper;
+import com.kangjian.cloud.config.PayProperties;
+import java.util.Map;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +42,9 @@ public class OrderCancelService {
     private final AppointmentMapper appointmentMapper;
     private final ScheduleMapper scheduleMapper;
     private final RefundMapper refundMapper;
+    private final Map<String, PaymentChannel> channels;
+    private final PayProperties payProperties;
+    private final PaymentMapper paymentMapper;
 
     @Transactional(rollbackFor = Exception.class)
     public void cancel(String orderNo, String reason) {
@@ -80,19 +90,54 @@ public class OrderCancelService {
             update.setPayStatus(2);                        // 2 已退款
             // ★ 记一条退款流水:真实项目这里要调支付渠道退款,并把渠道退款流水号存下来
             RefundEntity refund = new RefundEntity();
-            refund.setRefundNo("RF" + System.currentTimeMillis());
+            String refundNo = "RF" + System.currentTimeMillis();
+            refund.setRefundNo(refundNo);
             refund.setOrderId(order.getId());
             refund.setAmount(order.getPayAmount());
             refund.setReason(update.getCancelReason());
-            refund.setStatus(3);                       // 3 已退款(演示直接到账)
+
+            // ★ 走渠道退款(mock 立即成功 / 支付宝调 alipay.trade.refund)
+            PaymentChannel channel = channels.get(payProperties.getChannel());
+            if (channel == null) {
+                throw new BizException("支付渠道未配置,无法退款");
+            }
+            RefundResult result = channel.refund(RefundContext.builder()
+                    .payNo(originalPaymentNo(order.getId()))
+                    .refundNo(refundNo)
+                    .amount(order.getPayAmount())
+                    .reason(update.getCancelReason())
+                    .build());
+            if (!result.isSuccess()) {
+                // 退款失败 → 抛异常 → 整个取消订单回滚(订单仍是已支付,用户可重试)
+                throw new BizException("退款失败:" + result.getFailReason());
+            }
+            refund.setStatus(3);                       // 3 已退款
             refund.setRefundTime(java.time.LocalDateTime.now());
-            refund.setTradeNo("MOCKREFUND" + System.currentTimeMillis());
+            refund.setTradeNo(result.getTradeNo());    // 渠道退款流水号
             refundMapper.insert(refund);
+            log.info("[订单] 退款成功 orderNo={} amount={} 渠道流水={}", orderNo, order.getPayAmount(), result.getTradeNo());
             log.info("[订单] 已生成退款单 orderNo={} amount={}", orderNo, order.getPayAmount());
         }
         orderMapper.updateById(update);
 
         log.info("[订单] 取消成功 orderNo={} 原状态={} 是否已退款={}",
                 orderNo, order.getStatus(), Integer.valueOf(1).equals(order.getPayStatus()));
+    }
+
+    /**
+     * 取该订单【成功那笔】支付单的 pay_no。
+     * ★ 退款要用 out_trade_no 定位原交易,所以必须是支付单号,不是订单号 ✗
+     */
+    private String originalPaymentNo(Long orderId) {
+        PaymentEntity payment = paymentMapper.selectOne(
+                new LambdaQueryWrapper<PaymentEntity>()
+                        .eq(PaymentEntity::getOrderId, orderId)
+                        .eq(PaymentEntity::getStatus, 1)
+                        .orderByDesc(PaymentEntity::getId)
+                        .last("limit 1"));
+        if (payment == null) {
+            throw new BizException("找不到该订单的支付记录,无法退款");
+        }
+        return payment.getPayNo();
     }
 }
