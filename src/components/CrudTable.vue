@@ -46,6 +46,7 @@
             <span v-else-if="c.mask === 'phone'" class="kj-mono">{{ maskPhone(row[c.prop]) }}</span>
             <span v-else-if="c.mask === 'idCard'" class="kj-mono">{{ maskIdCard(row[c.prop]) }}</span>
             <span v-else-if="c.emoji" class="kj-emoji">{{ row[c.prop] }}</span>
+            <span v-else-if="c.format">{{ c.format(row[c.prop]) }}</span>
             <span v-else>{{ row[c.prop] ?? '—' }}</span>
           </template>
         </el-table-column>
@@ -105,7 +106,7 @@ const props = defineProps({
   title: { type: String, required: true },
   sub: { type: String, default: '' },
   placeholder: { type: String, default: '' },
-  /** 列配置:prop / label / width / minWidth / tag / money / mask / options / number / textarea */
+  /** 列配置:prop / label / width / minWidth / tag / money / mask / format / options / number / textarea */
   columns: { type: Array, required: true },
   /** 状态下拉候选 */
   statusOptions: { type: Array, default: () => [] },

@@ -15,7 +15,7 @@
               <el-tag v-for="t in (c.tags || [])" :key="t" size="small" type="success" effect="plain" style="margin-left: 6px">{{ t }}</el-tag>
             </div>
             <div class="kj-muted">
-              {{ c.gender === 1 ? '男' : '女' }} · {{ c.age }} 岁 ·
+              {{ genderText(c.gender) }} · {{ c.age }} 岁 ·
               <span class="kj-mono">{{ maskPhone(c.phone) }}</span> ·
               <span class="kj-mono">{{ maskIdCard(c.idCard) }}</span>
             </div>
@@ -88,7 +88,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import * as crud from '@/api/crud'
-import { money, maskPhone, maskIdCard, statusType } from '@/utils/format'
+import { money, maskPhone, maskIdCard, statusType, genderText } from '@/utils/format'
 
 const route = useRoute()
 const loading = ref(false)
