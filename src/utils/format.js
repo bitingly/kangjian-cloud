@@ -47,3 +47,15 @@ export function maskIdCard(id) {
   if (!id) return '—'
   return String(id).replace(/^(\w{6})\w*(\w{4})$/, '$1**********$2')
 }
+
+/**
+ * 性别显示(后端已统一为 0未知 / 1男 / 2女)。
+ * ★ 兼容老数据与缺字段:null / undefined / 空串 / 其它值一律显示"未知",
+ *   不要再写 `gender === 1 ? '男' : '女'` —— 那样 0 和 null 都会被显示成"女"。
+ */
+export function genderText(gender) {
+  const g = Number(gender)
+  if (g === 1) return '男'
+  if (g === 2) return '女'
+  return '未知'
+}

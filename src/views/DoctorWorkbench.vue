@@ -14,7 +14,7 @@
             <div>
               <div class="patient-name">
                 {{ exam.customerName }}
-                <el-tag size="small" effect="plain" style="margin-left: 8px">{{ exam.gender === 1 ? '男' : '女' }} · {{ exam.age }} 岁</el-tag>
+                <el-tag size="small" effect="plain" style="margin-left: 8px">{{ genderText(exam.gender) }} · {{ exam.age }} 岁</el-tag>
               </div>
               <div class="kj-muted">
                 {{ exam.packageName }} · {{ exam.examineeType }}体检 ·
@@ -105,6 +105,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getExam, saveExam } from '@/api/admin'
+import { genderText } from '@/utils/format'
 
 const loading = ref(false)
 const submitting = ref(false)

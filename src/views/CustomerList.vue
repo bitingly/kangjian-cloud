@@ -15,13 +15,15 @@
 
 <script setup>
 import CrudTable from '@/components/CrudTable.vue'
+import { genderText } from '@/utils/format'
 
 const columns = [
   { prop: 'id', label: 'ID', width: 70, form: false },
   { prop: 'name', label: '姓名', width: 110 },
   { prop: 'phone', label: '手机号', width: 140, mask: 'phone' },
   { prop: 'idCard', label: '身份证', minWidth: 180, mask: 'idCard' },
-  { prop: 'gender', label: '性别', width: 80, options: ['男', '女'] },
+  // ★ 后端 gender 是 0未知 / 1男 / 2女,列表显示走 genderText(0 / null 不再被显示成"女")
+  { prop: 'gender', label: '性别', width: 80, options: ['男', '女'], format: genderText },
   { prop: 'age', label: '年龄', width: 80, number: true },
   { prop: 'memberLevel', label: '会员等级', width: 110, form: false },
   { prop: 'orderCount', label: '订单数', width: 90, form: false },
