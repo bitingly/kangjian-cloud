@@ -8,12 +8,15 @@
           <div class="kj-card kj-mb">
             <div class="kj-card-head">
               <span>预约信息</span>
-              <el-tag :type="statusType(appt.status)" effect="light">{{ appt.status }}</el-tag>
+              <!-- ★ 后端 AppointmentVO:status 是数字码(0待体检/1已完成/2已取消/3已改约),statusText 才是中文 -->
+              <el-tag :type="statusType(appt.statusText)" effect="light">{{ appt.statusText }}</el-tag>
             </div>
             <div class="kj-card-body">
               <el-descriptions :column="1" border>
                 <el-descriptions-item label="体检套餐">{{ appt.packageName }}</el-descriptions-item>
-                <el-descriptions-item label="体检人">{{ appt.customerName }}</el-descriptions-item>
+                <el-descriptions-item label="体检人">{{ appt.memberName }}</el-descriptions-item>
+                <!-- ★ P1-6:实名制补上身份证(后端只返回脱敏值,110********1234) -->
+                <el-descriptions-item label="身份证">{{ appt.memberIdCard || '—' }}</el-descriptions-item>
                 <el-descriptions-item label="门店">{{ appt.storeName }}</el-descriptions-item>
                 <el-descriptions-item label="预约时间">{{ appt.examDate }} {{ appt.timeSlot }}</el-descriptions-item>
                 <el-descriptions-item label="订单号">
