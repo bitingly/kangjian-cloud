@@ -17,7 +17,10 @@
               <span class="kj-price" style="font-size: 26px"><small>¥</small>{{ pkg.price }}</span>
               <span class="kj-del">原价 ¥{{ pkg.originPrice }}</span>
               <span class="kj-muted" style="margin-left: 10px">
-                {{ pkg.groupCount }} 个检查组 / {{ pkg.itemCount }} 个检查项
+                <template v-if="pkg.groupCount != null">
+                  {{ pkg.groupCount }} 个检查组 / {{ pkg.itemCount ?? 0 }} 个检查项
+                </template>
+                <template v-else>项目明细见下方</template>
               </span>
             </div>
             <div class="detail-actions">
@@ -33,26 +36,34 @@
       <!-- 三层结构:套餐 → 检查组 → 检查项 -->
       <div class="kj-card">
         <div class="kj-card-head">
-          <span>体检项目({{ pkg.groupCount }} 个检查组 / {{ pkg.itemCount }} 个检查项)</span>
+          <span>
+            体检项目<template v-if="pkg.groupCount != null">({{ pkg.groupCount }} 个检查组 / {{ pkg.itemCount ?? 0 }} 个检查项)</template>
+          </span>
         </div>
         <div class="kj-card-body">
-          <el-collapse v-model="activeGroups">
+          <el-collapse v-if="pkg.groups?.length" v-model="activeGroups">
             <el-collapse-item v-for="g in pkg.groups" :key="g.name" :name="g.name">
               <template #title>
                 <span class="group-title">{{ g.name }}</span>
-                <el-tag size="small" effect="plain" style="margin-left: 8px">{{ g.items.length }} 项</el-tag>
+                <el-tag size="small" effect="plain" style="margin-left: 8px">{{ (g.items || []).length }} 项</el-tag>
               </template>
-              <el-table :data="g.items" size="small" border>
+              <el-table :data="g.items || []" size="small" border>
                 <el-table-column type="index" label="#" width="50" />
-                <el-table-column prop="name" label="检查项" min-width="180" />
-                <el-table-column prop="note" label="说明" min-width="240">
+                <el-table-column prop="itemName" label="检查项" min-width="180" />
+                <el-table-column prop="unit" label="单位" width="110">
                   <template #default="{ row }">
-                    <span class="kj-muted">{{ row.note || '—' }}</span>
+                    <span class="kj-muted">{{ row.unit || '—' }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="refRange" label="参考范围" min-width="160">
+                  <template #default="{ row }">
+                    <span class="kj-muted">{{ row.refRange || '—' }}</span>
                   </template>
                 </el-table-column>
               </el-table>
             </el-collapse-item>
           </el-collapse>
+          <el-empty v-else description="暂无检查项目" :image-size="70" />
         </div>
       </div>
     </template>

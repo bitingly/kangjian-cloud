@@ -1,7 +1,8 @@
 <template>
   <div class="kj-container">
     <div v-loading="loading" class="pay-wrap">
-      <div v-if="order" class="kj-card pay-card">
+      <!-- ★ 空数组是 truthy:v-if="order" 挡不住下单失败时的 [],必须判 orderNo -->
+      <div v-if="order?.orderNo" class="kj-card pay-card">
         <div class="pay-head">
           <el-icon :size="42" color="#0e9f6e"><Wallet /></el-icon>
           <h1>收银台</h1>
@@ -58,6 +59,11 @@
           支付由支付宝沙箱处理,付款完成后自动返回。若未跳转请点「稍后支付」到订单页查看状态。
         </p>
       </div>
+
+      <!-- 订单号缺失/查不到时的兜底,别给用户一片空白 -->
+      <el-empty v-else-if="!loading" description="订单不存在或订单号有误">
+        <el-button type="primary" @click="$router.push('/orders')">去我的订单</el-button>
+      </el-empty>
     </div>
   </div>
 </template>

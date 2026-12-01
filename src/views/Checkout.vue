@@ -344,6 +344,9 @@ async function onSubmit() {
       idempotentKey: idempotentKey.value,
       // ★ 不再传 discount:优惠金额必须由后端按 couponId 自己算(F12 可改,不能信)
     })
+    // ★ request.js 约定:业务失败不 reject,而是返回 []。
+    //   拿到空数组还继续 success + 跳转 → 会跳到 /pay/undefined 的空白收银台
+    if (!order?.orderNo) return
     ElMessage.success('下单成功,请完成支付')
     router.push(`/pay/${order.orderNo}`)
   } finally {
