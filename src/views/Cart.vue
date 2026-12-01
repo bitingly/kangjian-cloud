@@ -29,13 +29,7 @@
           </el-table-column>
           <el-table-column label="数量" width="150">
             <template #default="{ row }">
-              <el-input-number
-                :model-value="row.quantity"
-                :min="1"
-                :max="10"
-                size="small"
-                @change="(v) => cart.setQuantity(row.id, v)"
-              />
+              <span class="kj-muted">1 份</span>
             </template>
           </el-table-column>
           <el-table-column label="小计" width="120">
