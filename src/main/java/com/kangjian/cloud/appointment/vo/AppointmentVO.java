@@ -48,6 +48,12 @@ public class AppointmentVO {
     @Schema(description = "套餐名", example = "入职体检套餐 A")
     private String packageName;
 
+    @Schema(description = "套餐 id(改约时查号源用)")
+    private Long packageId;
+
+    @Schema(description = "门店 id(改约时查号源用)")
+    private Long storeId;
+
     @Schema(description = "体检人", example = "张三")
     private String memberName;
     @Schema(description = "体检人手机号(脱敏)", example = "138****1234")

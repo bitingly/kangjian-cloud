@@ -203,6 +203,8 @@ public class AppointmentCreateService {
                 .examDate(a.getExamDate())
                 .timeSlot(a.getTimeSlot())
                 .storeName(store == null ? null : store.getName())
+                .packageId(a.getPackageId())
+                .storeId(a.getStoreId())
                 .packageName(pkg == null ? null : pkg.getName())
                 .memberName(a.getMemberName())
                 .memberPhone(maskPhone(a.getMemberPhone()))
