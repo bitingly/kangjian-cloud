@@ -8,9 +8,9 @@
       <div class="kj-card-body filter-bar">
         <div class="filter-item">
           <span class="filter-label">分类</span>
-          <el-radio-group v-model="query.category" size="small" @change="load">
+          <el-radio-group v-model="query.categoryId" size="small" @change="load">
             <el-radio-button label="">全部</el-radio-button>
-            <el-radio-button v-for="c in categories" :key="c.id" :label="c.name">{{ c.name }}</el-radio-button>
+            <el-radio-button v-for="c in categories" :key="c.id" :label="c.id">{{ c.name }}</el-radio-button>
           </el-radio-group>
         </div>
         <div class="filter-item">
@@ -58,7 +58,7 @@ const list = ref([])
 const total = ref(0)
 const categories = ref([])
 
-const query = reactive({ category: '', keyword: '', sortBy: '' })
+const query = reactive({ categoryId: '', keyword: '', sortBy: '' })
 
 async function load() {
   loading.value = true
