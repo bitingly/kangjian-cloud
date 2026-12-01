@@ -30,11 +30,12 @@ public class PackageService {
     private final CategoryService categoryService;
 
     /** 套餐列表(分页 + 关键字 + 排序) */
-    public RPage<PackageVo> page(int page, int size, String keyword, String sortBy) {
+    public RPage<PackageVo> page(int page, int size, Long categoryId, String keyword, String sortBy) {
 
         // 组装查询条件：仅查询上架(status=1)的套餐，若关键字非空则按名称或副标题模糊匹配
         var wrapper = Wrappers.<PackageEntity>lambdaQuery()
                 .eq(PackageEntity::getStatus, 1)
+                .eq(categoryId != null, PackageEntity::getCategoryId, categoryId)
                 .and(StringUtils.hasText(keyword), w -> w
                         .like(PackageEntity::getName, keyword)
                         .or().like(PackageEntity::getSubtitle, keyword));

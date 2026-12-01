@@ -28,9 +28,10 @@ public class PackagesController {
     public R<RPage<PackageVo>> packages(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "12") int size,
+            @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String sortBy) {
-        return R.ok(packageService.page(page, size, keyword, sortBy));
+        return R.ok(packageService.page(page, size, categoryId, keyword, sortBy));
     }
 
     @Operation(summary = "套餐详情")

@@ -111,7 +111,7 @@ kj:
   # ---------- 支付 ----------
   pay:
     # 当前渠道:mock(本地联调) | alipay(支付宝沙箱)
-    channel: ${PAY_CHANNEL:mock}
+    channel: ${PAY_CHANNEL:alipay}
     # 支付完成后跳回的前端页面
     front-url: ${PAY_FRONT_URL:http://localhost:5173/orders}
     # 支付单超时(分钟)
