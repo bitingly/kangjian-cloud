@@ -6,6 +6,7 @@ import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.entity.RefundEntity;
+import com.kangjian.cloud.order.mapper.CouponUserMapper;
 import com.kangjian.cloud.order.mapper.OrderMapper;
 import com.kangjian.cloud.order.mapper.RefundMapper;
 import com.kangjian.cloud.payment.channel.RefundResult;
@@ -58,6 +59,8 @@ public class OrderCancelService {
     private final ScheduleMapper scheduleMapper;
     private final RefundMapper refundMapper;
     private final PaymentMapper paymentMapper;
+    /** 还券用(取消订单/退款成功时把本单核销的券改回未用) */
+    private final CouponUserMapper couponUserMapper;
     private final RefundExecutor refundExecutor;
     private final PlatformTransactionManager transactionManager;
 
@@ -134,6 +137,9 @@ public class OrderCancelService {
             update.setCancelReason(cancelReason);
             orderMapper.updateById(update);
 
+            // ★ 取消成功 → 把本单核销掉的优惠券还回去(和上面同一事务,券不会白丢)
+            returnCoupon(order.getId());
+
             log.info("[订单] 取消成功(未支付,无需退款) orderNo={} 原状态={}", orderNo, order.getStatus());
             return null;
         }
@@ -206,6 +212,9 @@ public class OrderCancelService {
         orderUpdate.setCancelReason(task.getReason());
         orderMapper.updateById(orderUpdate);
 
+        // ★ 退款成功 → 把本单核销掉的优惠券还回去(仍在事务 B 里,和订单状态一起提交)
+        returnCoupon(task.getOrderId());
+
         log.info("[订单] 退款完成并取消订单 orderNo={} refundNo={} 金额={} 渠道流水={}",
                 task.getOrderNo(), task.getRefundNo(), task.getAmount(), tradeNo);
     }
@@ -224,6 +233,25 @@ public class OrderCancelService {
         if (scheduleId != null) {
             int rows = scheduleMapper.release(scheduleId, 1);
             log.info("[订单] 取消预约归还号源 scheduleId={} rows={}", scheduleId, rows);
+        }
+    }
+
+    /**
+     * 还券:把【这笔订单】核销掉的 mkt_coupon_user 改回未用(status 0未用 / order_id / used_time 清空)。
+     *
+     * ★★ 必须由【已有本地事务】的调用方调用,自己不开事务:
+     *      未支付取消 → 走事务 A(prepare),和"订单置已取消"一起提交;
+     *      退款成功   → 走事务 B(finishRefunded),和"退款单置已退款 + 订单置已取消"一起提交。
+     *   这里只做一条条件 UPDATE,不新开事务、不调渠道,退款流程结构一行没动。
+     * ★ 幂等:WHERE 带 status=1,重复取消/重试第二次命中 0 行,不会把券还两次。
+     */
+    private void returnCoupon(Long orderId) {
+        if (orderId == null) {
+            return;
+        }
+        int rows = couponUserMapper.releaseByOrder(orderId);
+        if (rows > 0) {
+            log.info("[订单] 取消订单归还优惠券 orderId={} rows={}", orderId, rows);
         }
     }
 

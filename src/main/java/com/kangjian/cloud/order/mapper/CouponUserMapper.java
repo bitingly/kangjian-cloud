@@ -41,6 +41,22 @@ public interface CouponUserMapper {
     int countOwned(@Param("couponId") Long couponId, @Param("customerId") Long customerId);
 
     /**
+     * 取消订单 / 退款成功时,把【这笔订单】核销掉的券还回去(status 1已用 → 0未用)。
+     *
+     * ★ 条件里三样东西缺一不可:
+     *     order_id = ?  —— 只还这一笔订单用掉的券,不碰别的订单;
+     *     status   = 1  —— 只还"已使用"的,已过期(2)/ 锁定(3)的券不动;
+     *   SET 里把 order_id / used_time 清空,和"未用"状态保持一致。
+     * ★ 幂等:第一次执行完这些行就是 status=0,再执行命中 0 行,取消重试不会多还。
+     *
+     * @return 影响行数;0 = 这笔订单没用过券(或已经还过了)
+     */
+    @Update("UPDATE mkt_coupon_user "
+            + "   SET status = 0, order_id = NULL, used_time = NULL "
+            + " WHERE order_id = #{orderId} AND status = 1")
+    int releaseByOrder(@Param("orderId") Long orderId);
+
+    /**
      * 发一张未使用的券给用户(seq_no 由调用方按 countOwned + 1 算)。
      * ★ 撞 uk_coupon_customer_seq 说明并发时同一个 seq 被抢了,直接让异常冒出去,
      *   由全局异常处理器转成"操作太快了,请稍后重试",整个下单事务回滚 —— 券不会被用两次。

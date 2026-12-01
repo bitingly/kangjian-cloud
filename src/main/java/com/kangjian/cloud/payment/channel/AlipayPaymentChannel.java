@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
@@ -60,18 +61,56 @@ public class AlipayPaymentChannel implements PaymentChannel {
 
     @Override
     public boolean queryPaid(String payNo) {
+        // TRADE_SUCCESS = 交易成功;TRADE_FINISHED = 交易结束(不可退款)
+        return isPaidStatus(queryTrade(payNo).getTradeStatus());
+    }
+
+    /**
+     * 查渠道【实收金额】(P1-19):复用同一个 alipay.trade.query,
+     * 只有"查询成功且已支付"才返回 total_amount 解析出来的金额。
+     *
+     * ★ 未支付 / 没有 total_amount / 解析失败 → 返回 null(交回调用方跳过这一层比对),
+     *   绝不因为"拿不到金额"就把一笔已确认的支付卡住。
+     */
+    @Override
+    public BigDecimal queryPaidAmount(String payNo) {
+        AlipayTradeQueryResponse response = queryTrade(payNo);
+        String status = response.getTradeStatus();
+        if (!isPaidStatus(status)) {
+            log.info("[支付宝] 查实收金额:交易未成功 payNo={} tradeStatus={}", payNo, status);
+            return null;
+        }
+        String totalAmount = response.getTotalAmount();
+        if (!StringUtils.hasText(totalAmount)) {
+            log.warn("[支付宝] 查单成功但没有 total_amount,跳过实收金额比对 payNo={}", payNo);
+            return null;
+        }
+        try {
+            return new BigDecimal(totalAmount.trim());
+        } catch (NumberFormatException e) {
+            log.warn("[支付宝] total_amount 不是合法金额,跳过实收金额比对 payNo={} total_amount={}",
+                    payNo, totalAmount);
+            return null;
+        }
+    }
+
+    /** 调 alipay.trade.query 查单(queryPaid / queryPaidAmount 共用);网络/签名异常一律抛业务异常 */
+    private AlipayTradeQueryResponse queryTrade(String payNo) {
         AlipayTradeQueryRequest request = new AlipayTradeQueryRequest();
         request.setBizContent("{\"out_trade_no\":\"" + escape(payNo) + "\"}");
         try {
             AlipayTradeQueryResponse response = client().execute(request);
-            String status = response.getTradeStatus();
-            log.info("[支付宝] 查单 payNo={} tradeStatus={}", payNo, status);
-            // TRADE_SUCCESS = 交易成功;TRADE_FINISHED = 交易结束(不可退款)
-            return "TRADE_SUCCESS".equals(status) || "TRADE_FINISHED".equals(status);
+            log.info("[支付宝] 查单 payNo={} tradeStatus={}", payNo, response.getTradeStatus());
+            return response;
         } catch (AlipayApiException e) {
             log.error("[支付宝] 查单失败 payNo={}", payNo, e);
             throw new BizException("查询支付结果失败,请稍后重试");
         }
+    }
+
+    /** TRADE_SUCCESS = 交易成功;TRADE_FINISHED = 交易结束(不可退款) */
+    private static boolean isPaidStatus(String status) {
+        return "TRADE_SUCCESS".equals(status) || "TRADE_FINISHED".equals(status);
     }
 
     /** 业务参数:out_trade_no 用支付单号(不能用订单号,重试会撞单) */
