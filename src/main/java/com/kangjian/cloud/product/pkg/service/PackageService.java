@@ -77,7 +77,10 @@ public class PackageService {
         String categoryName = category == null ? null : category.getName();
 
         // ⑤ 复用已有的 toVO(注意它是两个参数的)
-        return toVO(e, categoryName);
+        PackageVo vo = toVO(e, categoryName);
+        // ★ 详情才查检查项(列表不查,否则每条套餐都要多打一次两表 JOIN)
+        vo.setItems(packageMapper.selectItemsByPackageId(id));
+        return vo;
     }
 
     /** 实体 → VO:字段改名在这里做 */

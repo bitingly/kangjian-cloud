@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.List;
 
 @Data
 @Schema(description = "体检套餐(前端展示用)")
@@ -45,4 +46,7 @@ public class PackageVo {
 
     @Schema(description = "状态 1上架 0下架", example = "1")
     private Integer status;
+
+    /** 套餐包含的检查项:只有详情接口会填,列表接口留空 */
+    private List<PackageItemVo> items;
 }

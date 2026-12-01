@@ -5,7 +5,9 @@ import com.kangjian.cloud.appointment.entity.AppointmentEntity;
 import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.entity.OrderEntity;
+import com.kangjian.cloud.order.entity.RefundEntity;
 import com.kangjian.cloud.order.mapper.OrderMapper;
+import com.kangjian.cloud.order.mapper.RefundMapper;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class OrderCancelService {
     private final OrderMapper orderMapper;
     private final AppointmentMapper appointmentMapper;
     private final ScheduleMapper scheduleMapper;
+    private final RefundMapper refundMapper;
 
     @Transactional(rollbackFor = Exception.class)
     public void cancel(String orderNo, String reason) {
@@ -74,7 +77,18 @@ public class OrderCancelService {
         update.setStatus(4);                               // 4 已取消
         update.setCancelReason(reason == null || reason.isBlank() ? "用户主动取消" : reason.trim());
         if (Integer.valueOf(1).equals(order.getPayStatus())) {
-            update.setPayStatus(2);                        // 2 已退款(简化:真实项目要调渠道退款)
+            update.setPayStatus(2);                        // 2 已退款
+            // ★ 记一条退款流水:真实项目这里要调支付渠道退款,并把渠道退款流水号存下来
+            RefundEntity refund = new RefundEntity();
+            refund.setRefundNo("RF" + System.currentTimeMillis());
+            refund.setOrderId(order.getId());
+            refund.setAmount(order.getPayAmount());
+            refund.setReason(update.getCancelReason());
+            refund.setStatus(3);                       // 3 已退款(演示直接到账)
+            refund.setRefundTime(java.time.LocalDateTime.now());
+            refund.setTradeNo("MOCKREFUND" + System.currentTimeMillis());
+            refundMapper.insert(refund);
+            log.info("[订单] 已生成退款单 orderNo={} amount={}", orderNo, order.getPayAmount());
         }
         orderMapper.updateById(update);
 
