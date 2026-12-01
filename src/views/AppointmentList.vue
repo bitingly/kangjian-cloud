@@ -58,7 +58,9 @@ onMounted(async () => {
   loading.value = true
   try {
     const res = await listAppointments()
-    list.value = Array.isArray(res) ? res : (res?.list || [])
+    const raw = Array.isArray(res) ? res : (res?.list || [])
+    // ★ 前端兜底:已取消的预约不展示(后端默认也不返回,双保险)
+    list.value = raw.filter((a) => a.statusText !== '已取消')
   } finally {
     loading.value = false
   }
