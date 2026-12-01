@@ -38,35 +38,24 @@
             </template>
           </el-table-column>
           <el-table-column prop="createTime" label="下单时间" width="170" />
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="操作" width="300" fixed="right">
             <template #default="{ row }">
-              <el-button text type="primary" size="small" @click="$router.push(`/orders/${row.orderNo}`)">详情</el-button>
-              <el-button
-                v-if="row.status === '待支付'"
-                type="primary"
-                size="small"
-                @click="$router.push(`/pay/${row.orderNo}`)"
-              >去支付</el-button>
-              <el-button
-                v-if="row.status === '已支付'"
-                type="success"
-                size="small"
-                @click="onAppoint(row)"
-              >去约号</el-button>
-              <el-button
-                v-if="['待支付', '已支付', '已预约'].includes(row.status)"
-                text
-                type="danger"
-                size="small"
-                @click="onCancelOrder(row)"
-              >取消订单</el-button>
-              <el-button
-                v-if="row.status === '已预约'"
-                text
-                type="primary"
-                size="small"
-                @click="$router.push('/appointments')"
-              >查看预约</el-button>
+              <div class="row-ops">
+                <!-- 主操作:待支付→去支付;已支付→去约号;已预约→查看预约 -->
+                <el-button v-if="row.status === '待支付'" type="primary" size="small" @click="$router.push(`/pay/${row.orderNo}`)">去支付</el-button>
+                <el-button v-else-if="row.status === '已支付'" type="success" size="small" @click="onAppoint(row)">去约号</el-button>
+                <el-button v-else-if="row.status === '已预约'" type="success" plain size="small" @click="$router.push('/appointments')">查看预约</el-button>
+                <el-button v-else type="primary" plain size="small" @click="$router.push(`/orders/${row.orderNo}`)">详情</el-button>
+
+                <!-- 次操作:取消 -->
+                <el-button
+                  v-if="['待支付', '已支付', '已预约'].includes(row.status)"
+                  text
+                  type="danger"
+                  size="small"
+                  @click="onCancelOrder(row)"
+                >取消</el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -210,3 +199,8 @@ async function onCancelOrder(row) {
 
 onMounted(load)
 </script>
+<style scoped>
+.row-ops { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.row-ops .el-button + .el-button { margin-left: 0; }
+.row-ops .el-button { padding: 6px 10px; }
+</style>
