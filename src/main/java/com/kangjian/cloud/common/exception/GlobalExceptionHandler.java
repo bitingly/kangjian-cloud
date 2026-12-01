@@ -3,6 +3,7 @@ package com.kangjian.cloud.common.exception;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RCode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -69,5 +70,17 @@ public class GlobalExceptionHandler {
     public R<Void> handleNoResource(NoResourceFoundException e) {
         log.warn("接口不存在: {}", e.getResourcePath());                                  // ← 开发看
         return R.fail(404, "该功能暂未开放,请稍后再试");                                   // ← 用户看
+    }
+
+    /**
+     * ⑧ 并发撞唯一索引(uk_customer_email/uk_customer_username、uk_order_idem、
+     *    uk_checkin_appt、uk_refund_no、uk_order_no/uk_pay_no...)
+     *    必须排在兜底 Exception 之前被选中:这是"重试就好"的业务冲突,不是系统故障,
+     *    别让用户看到 500"服务器开小差了"。完整的 SQL 约束信息只进日志。
+     */
+    @ExceptionHandler(DuplicateKeyException.class)
+    public R<Void> handleDuplicateKey(DuplicateKeyException e) {
+        log.warn("唯一索引冲突: {}", e.getMessage());                                     // ← 开发看
+        return R.fail(RCode.BAD_REQUEST.getCode(), "操作太快了,请稍后重试");               // ← 用户看
     }
 }

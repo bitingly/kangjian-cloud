@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter;
 
 import java.time.LocalDateTime;
 
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -131,9 +132,12 @@ public class PaymentService {
             return true;
         }
 
-        PaymentChannel channel = channels.get(properties.getChannel());
+        // ★ 用【这笔支付单当初用的渠道】,不是当前全局配置 kj.pay.channel:
+        //   配置从 alipay 改成 mock 之后,老订单回来回调会拿到 MockPaymentChannel
+        //   → queryPaid() 永远 false → 订单永远确认不了支付
+        PaymentChannel channel = resolveChannel(payment.getChannel());
         if (channel == null) {
-            log.error("[支付] 支付渠道未配置 channel={}", properties.getChannel());
+            log.error("[支付] 支付渠道未配置 channel={} payNo={}", payment.getChannel(), payNo);
             return false;
         }
 
@@ -150,6 +154,21 @@ public class PaymentService {
         markPaid(payNo, tradeNo);
         return true;
     }
+    /**
+     * 按【支付单上记录的渠道】取渠道实现(P0-4)。
+     * 支付单 channel 存的是大写(ALIPAY / MOCK),而 Spring 的 bean 名是小写(alipay / mock)。
+     * 只有老数据 channel 为空时才退回当前配置,避免历史数据直接查不到渠道。
+     */
+    private PaymentChannel resolveChannel(String channelCode) {
+        String code = StringUtils.hasText(channelCode)
+                ? channelCode.trim()
+                : properties.getChannel();
+        if (!StringUtils.hasText(code)) {
+            return null;
+        }
+        return channels.get(code.trim().toLowerCase(Locale.ROOT));
+    }
+
     private void markPaid(String payNo, String tradeNo) {
         // ① 查支付单
         PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()

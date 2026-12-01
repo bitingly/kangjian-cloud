@@ -114,6 +114,10 @@ public class AppointmentQueryService {
                 .timeSlot(a.getTimeSlot())
                 .storeName(storeName)
                 .packageName(packageName)
+                // ★ 详情页改约时要拿 packageId/storeId 去查号源,漏了这两个字段
+                //   前端 loadSlots() 里的 if (!packageId) return 会永远提前返回 → 时段下拉永远空
+                .packageId(a.getPackageId())
+                .storeId(a.getStoreId())
                 .memberName(a.getMemberName())
                 .memberPhone(AppointmentCreateService.maskPhone(a.getMemberPhone()))
                 .checkedIn(checkin != null)
