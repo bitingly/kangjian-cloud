@@ -50,7 +50,7 @@ onMounted(async () => {
   loading.value = true
   try {
     const res = await listReports()
-    list.value = res.list || []
+    list.value = Array.isArray(res) ? res : (res?.list || [])
   } finally {
     loading.value = false
   }

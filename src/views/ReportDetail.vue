@@ -66,15 +66,8 @@ const route = useRoute()
 const loading = ref(false)
 const report = ref(null)
 
-/** 真实后端从接口取;这里先用固定结构展示 15 问里"报告为什么异步生成"的落点 */
-const items = ref([
-  { name: '身高体重', result: '175cm / 68kg', abnormal: false, suggestion: '体重正常' },
-  { name: '血压', result: '126/82 mmHg', abnormal: false, suggestion: '正常范围' },
-  { name: '血常规', result: '白细胞 6.8 ×10⁹/L', abnormal: false, suggestion: '正常' },
-  { name: '肝功能', result: 'ALT 52 U/L(参考 0-40)', abnormal: true, suggestion: '轻度升高,建议复查并戒酒' },
-  { name: '心电图', result: '窦性心律', abnormal: false, suggestion: '正常' },
-  { name: '胸部正位片', result: '未见明显异常', abnormal: false, suggestion: '正常' },
-])
+// ★ 检查项来自后端:GET /c/reports/{id} 返回的 items
+const items = ref([])
 
 function onDownload() {
   ElMessage.success(`开始下载:${report.value.fileName}`)
@@ -84,7 +77,9 @@ function onDownload() {
 onMounted(async () => {
   loading.value = true
   try {
-    report.value = await getReport(route.params.id)
+    const res = await getReport(route.params.id)
+    report.value = res
+    items.value = res?.items || []
   } finally {
     loading.value = false
   }
