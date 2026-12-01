@@ -2,7 +2,9 @@ package com.kangjian.cloud.order.controller;
 
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RPage;
+import com.kangjian.cloud.order.dto.OrderCancelDTO;
 import com.kangjian.cloud.order.dto.OrderCreateDTO;
+import com.kangjian.cloud.order.service.OrderCancelService;
 import com.kangjian.cloud.order.service.OrderCreateService;
 import com.kangjian.cloud.order.service.OrderQueryService;
 import com.kangjian.cloud.order.vo.OrderDetailVO;
@@ -30,6 +32,7 @@ import java.util.List;
 public class OrderController {
 
     private final OrderCreateService orderCreateService;
+    private final OrderCancelService orderCancelService;
     private final OrderQueryService orderQueryService;
 
     /** 提交订单:按购物车勾选项生成,商品和金额都由后端决定 */
@@ -51,5 +54,14 @@ public class OrderController {
     @GetMapping("/orders/{orderNo}")
     public R<OrderDetailVO> detail(@PathVariable String orderNo) {
         return R.ok(orderQueryService.detail(orderNo));
+    }
+
+    /** 取消订单(已支付的会标成已退款;已预约的会同步取消预约并还号) */
+    @Operation(summary = "取消订单")
+    @PostMapping("/orders/{orderNo}/cancel")
+    public R<Void> cancel(@PathVariable String orderNo,
+                          @RequestBody(required = false) OrderCancelDTO dto) {
+        orderCancelService.cancel(orderNo, dto == null ? null : dto.getReason());
+        return R.ok();
     }
 }

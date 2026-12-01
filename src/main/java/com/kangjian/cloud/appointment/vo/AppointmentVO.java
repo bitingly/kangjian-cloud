@@ -61,4 +61,10 @@ public class AppointmentVO {
 
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
+
+    @Schema(description = "是否已到店签到")
+    private Boolean checkedIn;
+
+    @Schema(description = "排队号(签到后才有)", example = "A012")
+    private String queueNo;
 }

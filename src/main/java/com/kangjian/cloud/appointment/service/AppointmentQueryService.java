@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.kangjian.cloud.appointment.entity.AppointmentEntity;
 import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
 import com.kangjian.cloud.appointment.vo.AppointmentVO;
+import com.kangjian.cloud.checkin.entity.CheckinEntity;
+import com.kangjian.cloud.checkin.service.CheckinService;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.mapper.OrderMapper;
@@ -34,6 +36,7 @@ public class AppointmentQueryService {
     private final OrderMapper orderMapper;
     private final PackageMapper packageMapper;
     private final StoreMapper storeMapper;
+    private final CheckinService checkinService;
 
     /** 我的预约列表(可按状态中文/数字过滤) */
     public List<AppointmentVO> list(String statusParam) {
@@ -95,8 +98,9 @@ public class AppointmentQueryService {
                 store == null ? null : store.getName(), order == null ? null : order.getOrderNo());
     }
 
-    private static AppointmentVO buildVO(AppointmentEntity a, String packageName,
+    private AppointmentVO buildVO(AppointmentEntity a, String packageName,
                                          String storeName, String orderNo) {
+        CheckinEntity checkin = checkinService.findByAppointmentId(a.getId());
         return AppointmentVO.builder()
                 .id(a.getId())
                 .apptNo(a.getApptNo())
@@ -108,6 +112,8 @@ public class AppointmentQueryService {
                 .packageName(packageName)
                 .memberName(a.getMemberName())
                 .memberPhone(AppointmentCreateService.maskPhone(a.getMemberPhone()))
+                .checkedIn(checkin != null)
+                .queueNo(checkin == null ? null : checkin.getQueueNo())
                 .status(a.getStatus())
                 .statusText(AppointmentCreateService.statusText(a.getStatus()))
                 .createTime(a.getCreateTime())

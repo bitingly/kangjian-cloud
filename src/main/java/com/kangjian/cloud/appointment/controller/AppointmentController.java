@@ -1,8 +1,12 @@
 package com.kangjian.cloud.appointment.controller;
 
 import com.kangjian.cloud.appointment.dto.AppointmentCreateDTO;
+import com.kangjian.cloud.appointment.dto.AppointmentRescheduleDTO;
+import com.kangjian.cloud.checkin.entity.CheckinEntity;
+import com.kangjian.cloud.checkin.service.CheckinService;
 import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.appointment.service.AppointmentQueryService;
+import com.kangjian.cloud.appointment.service.AppointmentRescheduleService;
 import com.kangjian.cloud.appointment.vo.AppointmentVO;
 import com.kangjian.cloud.common.result.R;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +32,8 @@ public class AppointmentController {
 
     private final AppointmentCreateService appointmentCreateService;
     private final AppointmentQueryService appointmentQueryService;
+    private final AppointmentRescheduleService appointmentRescheduleService;
+    private final CheckinService checkinService;
 
     /** 约号:已支付订单 + 选日期时段 → 扣号源 + 生成预约单 */
     @Operation(summary = "约号")
@@ -48,5 +54,21 @@ public class AppointmentController {
     @GetMapping("/appointments/{id}")
     public R<AppointmentVO> detail(@PathVariable Long id) {
         return R.ok(appointmentQueryService.detail(id));
+    }
+
+    /** 改约:换日期/时段(先扣新号再还旧号,任一步失败整单回滚) */
+    @Operation(summary = "改约")
+    @PostMapping("/appointments/{id}/reschedule")
+    public R<AppointmentVO> reschedule(@PathVariable Long id,
+                                       @Valid @RequestBody AppointmentRescheduleDTO dto) {
+        appointmentRescheduleService.reschedule(id, dto.getDate(), dto.getTimeSlot());
+        return R.ok(appointmentQueryService.detail(id));
+    }
+
+    /** 到店签到:只能当天签,一次有效,返回排队号 */
+    @Operation(summary = "到店签到")
+    @PostMapping("/appointments/{id}/checkin")
+    public R<CheckinEntity> checkin(@PathVariable Long id) {
+        return R.ok(checkinService.checkin(id));
     }
 }
