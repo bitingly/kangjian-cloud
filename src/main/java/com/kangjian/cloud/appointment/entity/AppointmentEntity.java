@@ -47,6 +47,9 @@ public class AppointmentEntity extends BaseEntity {
     /** 体检人身份证脱敏(110***1234),不存明文 */
     private String memberIdCardMask;
 
+    /** 体检人手机号(门店核验/联系用) */
+    private String memberPhone;
+
     private Long storeId;
 
     private Long packageId;

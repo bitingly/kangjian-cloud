@@ -51,6 +51,12 @@ public class AppointmentVO {
     @Schema(description = "体检人", example = "张三")
     private String memberName;
 
+    @Schema(description = "体检人身份证(脱敏)", example = "130***1234")
+    private String memberIdCard;
+
+    @Schema(description = "体检人手机号(脱敏)", example = "138****1234")
+    private String memberPhone;
+
     @Schema(description = "状态码 0待体检 1已完成 2已取消 3已改约", example = "0")
     private Integer status;
 

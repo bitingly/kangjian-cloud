@@ -43,14 +43,11 @@ public class CartAddService {
         if (!Integer.valueOf(1).equals(packageEntity.getStatus())) {
             throw new BizException("该套餐已下架");
         }
-        log.info("加入购物车套餐: {}", packageEntity);
+        
 
-        // 本次加购数量，前端不传默认 1
-        int delta = cartAddDTO.getQuantity() == null ? 1 : cartAddDTO.getQuantity();
-        if (delta <= 0) {
-            throw new BizException("加购数量必须大于 0");
-        }
-        log.info("加入购物车数量: {}", delta);
+        // ★ 体检是「人次」型业务:一个套餐 = 一个具体的人
+        //   所以加购数量恒为 1,不允许累加(给家人买就下多单)
+        final int delta = 1;
 
         // 门店兜底成 0（待定门店）。
         Long storeId = cartAddDTO.getStoreId() == null ? 0L : cartAddDTO.getStoreId();
@@ -61,15 +58,12 @@ public class CartAddService {
                 .eq(CartEntity::getPackageId, packageId)
                 .eq(CartEntity::getStoreId, storeId)
                 .last("limit 1"));
-        log.info("加入购物车已存在数量: {}", exist);
+        
 
-// ★ 判 null 再取
-        int current = (exist == null) ? 0 : exist.getQuantity();
-
-        if (current + delta > 10) {
-            throw new BizException("最多购买 10 份,购物车已有 " + current + " 份");
+        // ★ 已经在购物车 → 直接提示用户,不再累加
+        if (exist != null) {
+            throw new BizException("该套餐已在购物车中,直接去结算即可");
         }
-        log.info("加入购物车当前数量: {}", current);
 
 
         // ★ 查询和插入必须用同一个值：store_id 为 NULL 时唯一索引不生效，
@@ -93,7 +87,7 @@ public class CartAddService {
                 .eq(CartEntity::getPackageId, packageId)
                 .eq(CartEntity::getStoreId, storeId));
 
-        log.info("加入购物车结果: {}", saved != null ? saved : cartEntity);
+        log.info("[购物车] 加购成功 customer={} package={}", userId, packageId);
         return toVo(saved != null ? saved : cartEntity, packageEntity);
     }
 
