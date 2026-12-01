@@ -11,12 +11,16 @@ import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.category.service.CategoryService;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.vo.PackageGroupVo;
+import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.product.pkg.vo.PackageVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -80,7 +84,22 @@ public class PackageService {
         // ⑤ 复用已有的 toVO(注意它是两个参数的)
         PackageVo vo = toVO(e, categoryName);
         // ★ 详情才查检查项(列表不查,否则每条套餐都要多打一次两表 JOIN)
-        vo.setItems(packageMapper.selectItemsByPackageId(id));
+        List<PackageItemVo> items = packageMapper.selectItemsByPackageId(id);
+        vo.setItems(items);
+
+        // ★ 前端详情页要"套餐 → 检查组 → 检查项"三层结构,这里按 groupName 分组
+        //   LinkedHashMap 保证分组顺序 = SQL 里 ORDER BY g.sort 的顺序
+        Map<String, List<PackageItemVo>> grouped = new LinkedHashMap<>();
+        for (PackageItemVo item : items) {
+            // 检查组名为空时兜底成"其他",避免前端渲染出没有标题的折叠面板
+            String groupName = StringUtils.hasText(item.getGroupName()) ? item.getGroupName() : "其他";
+            grouped.computeIfAbsent(groupName, k -> new ArrayList<>()).add(item);
+        }
+        List<PackageGroupVo> groups = new ArrayList<>(grouped.size());
+        grouped.forEach((name, groupItems) -> groups.add(new PackageGroupVo(name, groupItems)));
+        vo.setGroups(groups);
+        vo.setGroupCount(groups.size());
+        vo.setItemCount(items.size());
         return vo;
     }
 

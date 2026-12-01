@@ -1,5 +1,7 @@
 package com.kangjian.cloud.payment.controller;
 
+import com.alipay.api.AlipayApiException;
+import com.alipay.api.internal.util.AlipaySignature;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.config.PayProperties;
 import com.kangjian.cloud.payment.channel.PayResult;
@@ -9,6 +11,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +39,78 @@ public class PaymentController {
     @PostMapping("/pay/{orderNo}")
     public R<PayResult> pay(@PathVariable String orderNo) {
         return R.ok(paymentService.pay(orderNo));
+    }
+
+    /**
+     * 支付宝【异步通知】(notify_url,服务器对服务器)。
+     *
+     * ★ 支付宝是 form-urlencoded POST,所以只能用 @RequestParam Map 接,不能用 @RequestBody
+     * ★ 必须验签:notify 是唯一"不经过浏览器"的入账入口,谁都能往这个地址 POST 一段假参数,
+     *   不验签 = 谁都能白拿订单;验签用支付宝公钥(PayProperties.Alipay.alipayPublicKey,
+     *   和 AlipayPaymentChannel 初始化 AlipayClient 用的是同一个来源)
+     * ★ 返回值必须是【纯文本 success】—— 支付宝只认这个字符串,
+     *   返回 JSON / 空 / 404 都会让它按 25 次 / 24 小时重试
+     * ★ 这个接口在 WebMvcConfig 里已放行(/api/c/pay/alipay/**),不需要 JWT
+     */
+    @Operation(summary = "支付宝异步通知")
+    @PostMapping(value = "/pay/alipay/notify", produces = MediaType.TEXT_PLAIN_VALUE)
+    public String alipayNotify(@RequestParam Map<String, String> params) {
+        String payNo = params.get("out_trade_no");
+        String tradeNo = params.get("trade_no");
+        String tradeStatus = params.get("trade_status");
+        log.info("[支付宝] 异步通知 out_trade_no={} trade_no={} trade_status={}",
+                payNo, tradeNo, tradeStatus);
+
+        // ① 验签:不过就 failure,一行业务都不许走
+        if (!verifyAlipaySign(params)) {
+            log.warn("[支付宝] 异步通知验签失败,已拒绝 out_trade_no={}", payNo);
+            return "failure";
+        }
+
+        // ② 只处理成功态;其它状态(WAIT_BUYER_PAY / TRADE_CLOSED)回 success 让支付宝别再重试
+        boolean successStatus = "TRADE_SUCCESS".equals(tradeStatus) || "TRADE_FINISHED".equals(tradeStatus);
+        if (!successStatus) {
+            log.info("[支付宝] 异步通知非成功态,忽略 out_trade_no={} trade_status={}", payNo, tradeStatus);
+            return "success";
+        }
+
+        // ③ 入账(内部幂等;主动查单以支付宝服务端答复为准)
+        try {
+            boolean paid = paymentService.confirmPaid(payNo, tradeNo);
+            if (!paid) {
+                // 钱可能还没到账/查单失败 → 回 failure,让支付宝按策略重试,别把订单丢了
+                log.warn("[支付宝] 异步通知未能确认支付,等待支付宝重试 out_trade_no={}", payNo);
+                return "failure";
+            }
+            return "success";
+        } catch (Exception e) {
+            log.error("[支付宝] 异步通知入账失败 out_trade_no={}", payNo, e);
+            return "failure";
+        }
+    }
+
+    /**
+     * 用支付宝公钥验签(RSA2)。
+     * ★ 公钥从 PayProperties.Alipay 取 —— 和 AlipayPaymentChannel 构造 AlipayClient 同源
+     */
+    private boolean verifyAlipaySign(Map<String, String> params) {
+        PayProperties.Alipay cfg = payProperties.getAlipay();
+        if (cfg == null || !StringUtils.hasText(cfg.getAlipayPublicKey())) {
+            log.warn("[支付宝] 异步通知验签失败:未配置 kj.pay.alipay.alipay-public-key");
+            return false;
+        }
+        String charset = StringUtils.hasText(cfg.getCharset()) ? cfg.getCharset() : "UTF-8";
+        String signType = StringUtils.hasText(cfg.getSignType()) ? cfg.getSignType() : "RSA2";
+        if (!StringUtils.hasText(params.get("sign"))) {
+            log.warn("[支付宝] 异步通知缺少 sign 参数 out_trade_no={}", params.get("out_trade_no"));
+            return false;
+        }
+        try {
+            return AlipaySignature.rsaCheckV1(params, cfg.getAlipayPublicKey(), charset, signType);
+        } catch (AlipayApiException e) {
+            log.warn("[支付宝] 异步通知验签异常 out_trade_no={}", params.get("out_trade_no"), e);
+            return false;
+        }
     }
 
     /**
