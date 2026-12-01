@@ -78,6 +78,15 @@
         style="margin-bottom: 14px"
       />
       <el-form label-width="80px">
+        <el-form-item label="体检人">
+          <el-input v-model="dlg.memberName" placeholder="体检人真实姓名" maxlength="50" />
+        </el-form-item>
+        <el-form-item label="身份证">
+          <el-input v-model="dlg.idCard" placeholder="18 位身份证号(到店核验用)" maxlength="18" />
+        </el-form-item>
+        <el-form-item label="手机号">
+          <el-input v-model="dlg.phone" placeholder="体检人手机号" maxlength="11" />
+        </el-form-item>
         <el-form-item label="日期">
           <el-date-picker v-model="dlg.date" type="date" value-format="YYYY-MM-DD" @change="loadSlots" />
         </el-form-item>
@@ -116,7 +125,7 @@ const list = ref([])
 const status = ref('')
 
 const slots = ref([])
-const dlg = reactive({ visible: false, loading: false, order: null, date: '', slot: '' })
+const dlg = reactive({ visible: false, loading: false, order: null, date: '', slot: '', memberName: '', idCard: '', phone: '' })
 
 async function load() {
   loading.value = true
@@ -132,6 +141,9 @@ function onAppoint(row) {
   dlg.order = row
   dlg.date = row.appointmentDate || new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   dlg.slot = ''
+  dlg.memberName = ''
+  dlg.idCard = ''
+  dlg.phone = ''
   dlg.visible = true
   loadSlots()
 }
@@ -157,10 +169,18 @@ async function doAppoint() {
   if (!dlg.slot) return ElMessage.warning('请选择时段')
   dlg.loading = true
   try {
+    // ★ 实名制:姓名/身份证/手机号必须填,否则到店无法核验身份
+    if (!dlg.memberName?.trim()) return ElMessage.warning('请填写体检人姓名')
+    if (!/^\d{17}[\dXx]$/.test(dlg.idCard?.trim() || '')) return ElMessage.warning('身份证号格式不正确')
+    if (!/^1[3-9]\d{9}$/.test(dlg.phone?.trim() || '')) return ElMessage.warning('手机号格式不正确')
+
     const appt = await createAppointment({
       orderNo: dlg.order.orderNo,
       date: dlg.date,
       timeSlot: dlg.slot,
+      memberName: dlg.memberName.trim(),
+      idCard: dlg.idCard.trim(),
+      phone: dlg.phone.trim(),
     })
     dlg.visible = false
     ElNotification.success({
