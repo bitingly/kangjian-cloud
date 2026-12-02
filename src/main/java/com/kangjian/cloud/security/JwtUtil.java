@@ -5,6 +5,8 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -14,14 +16,34 @@ import java.util.Date;
  * JWT 工具:签发 / 解析。
  * ★ 密钥从配置读,绝不能硬编码在代码里(要能换、不能进 Git)
  */
+@Slf4j
 @Component
 public class JwtUtil {
 
-    @Value("${kj.jwt.secret}")
+    @Value("${kj.jwt.secret:}")
     private String secret;
 
     @Value("${kj.jwt.expire-hours:24}")
     private long expireHours;
+
+    /**
+     * 启动自检。
+     * ★ 密钥【不进 Git】:由 application-local.yml 提供,或环境变量 JWT_SECRET 覆盖。
+     *   没配就直接启动失败,给一句能照着做的话,而不是等到第一次登录 Token 生成时才炸。
+     */
+    @PostConstruct
+    void checkSecret() {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "缺少 JWT 签名密钥:请在 src/main/resources/application-local.yml 里配置 kj.jwt.secret,"
+                            + "或设置环境变量 JWT_SECRET。模板见 application-local.yml.example");
+        }
+        int bytes = secret.getBytes(StandardCharsets.UTF_8).length;
+        if (bytes < 32) {
+            throw new IllegalStateException("JWT 密钥太短:" + bytes + " 字节,HS256 要求至少 32 字节");
+        }
+        log.info("[安全] JWT 密钥已加载({} 字节),过期时间 {} 小时", bytes, expireHours);
+    }
 
     /** 由字符串密钥生成 HMAC 密钥(HS256 要求至少 32 字节) */
     private SecretKey key() {
