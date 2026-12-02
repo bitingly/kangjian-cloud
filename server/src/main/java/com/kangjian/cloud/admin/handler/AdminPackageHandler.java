@@ -2,12 +2,14 @@ package com.kangjian.cloud.admin.handler;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
+import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.category.entity.CategoryEntity;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
 import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
+import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +37,10 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
 
     private static final Map<String, Integer> STATUS = dict("上线", 1, "下线", 0);
     private static final Map<Integer, String> STATUS_TEXT = invert(STATUS);
+
+    /** 结构重建的上限:防前端误传一个巨大的数组把库写爆 */
+    private static final int MAX_GROUPS = 50;
+    private static final int MAX_ITEMS = 500;
 
     private final PackageMapper packageMapper;
     private final CategoryMapper categoryMapper;
@@ -121,6 +127,125 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
     protected void applyDefaults(PackageEntity entity) {
         entity.setSales(0);
         entity.setStatus(1);
+    }
+
+    /** 新增:主表拿到 id 之后再建检查组结构 */
+    @Override
+    protected void afterInsert(PackageEntity entity, Map<String, Object> dto) {
+        saveGroups(entity.getId(), dto);
+    }
+
+    /** 修改:同样在落库后重建结构;dto 里没有 groups 就不动(比如只改上下架) */
+    @Override
+    protected void afterUpdate(PackageEntity entity, Map<String, Object> dto) {
+        saveGroups(entity.getId(), dto);
+    }
+
+    /**
+     * 重建套餐的检查组 / 检查项。
+     *
+     * <p>组在库里是共享的,直接改会把别的套餐一起改掉,所以这里给每个套餐生成专属组,
+     * code 前缀 {@code PKG{packageId}_G} 标记归属;保存时按前缀先删干净再插一遍。
+     * 结构数据量很小(演示数据 3 组 8 项),整体重建比逐条 diff 简单且不会残留孤儿行。
+     */
+    private void saveGroups(Long packageId, Map<String, Object> dto) {
+        if (dto == null || !dto.containsKey("groups")) {
+            return;
+        }
+        Object raw = dto.get("groups");
+        if (raw == null) {
+            return;
+        }
+        if (!(raw instanceof List<?> groupList)) {
+            throw new BizException("「检查组」格式不正确");
+        }
+        if (groupList.size() > MAX_GROUPS) {
+            throw new BizException("检查组最多 " + MAX_GROUPS + " 组");
+        }
+
+        // 先删自己的:只删本套餐专属的组(code 前缀 PKG{id}_G),共享组只解除关联不删
+        // 顺序不能反:项靠 group_id 定位,组删了项就找不回来了
+        List<Long> linkedGroupIds = packageMapper.selectPackageGroupIds(packageId);
+        List<Long> ownedGroupIds = new ArrayList<>();
+        if (linkedGroupIds != null && !linkedGroupIds.isEmpty()) {
+            String prefix = "PKG" + packageId + "_G";
+            List<GroupCodeVo> codes = packageMapper.selectGroupCodes(linkedGroupIds);
+            for (GroupCodeVo g : codes == null ? List.<GroupCodeVo>of() : codes) {
+                if (g.getCode() != null && g.getCode().startsWith(prefix)) {
+                    ownedGroupIds.add(g.getId());
+                }
+            }
+        }
+        if (!ownedGroupIds.isEmpty()) {
+            packageMapper.deleteItemsByGroupIds(ownedGroupIds);
+        }
+        packageMapper.deletePackageGroupLinks(packageId);
+        if (!ownedGroupIds.isEmpty()) {
+            packageMapper.deleteGroupsByIds(ownedGroupIds);
+        }
+
+        int totalItems = 0;
+        int groupIndex = 0;
+        for (Object g : groupList) {
+            if (!(g instanceof Map<?, ?> group)) {
+                throw new BizException("「检查组」格式不正确");
+            }
+            String groupName = clean(group.get("name"), 50, "检查组名称");
+            if (groupName.isEmpty()) {
+                continue;   // 空名组直接跳过,不报错(前端删空后可能留个空壳)
+            }
+            List<?> items = group.get("items") instanceof List<?> list ? list : List.of();
+            List<Map<?, ?>> validItems = new ArrayList<>();
+            for (Object it : items) {
+                if (!(it instanceof Map<?, ?> item)) {
+                    continue;
+                }
+                String itemName = clean(item.get("name"), 100, "检查项名称");
+                if (!itemName.isEmpty()) {
+                    validItems.add(item);
+                }
+            }
+            if (validItems.isEmpty()) {
+                continue;   // 没有检查项的组没有意义,不落库
+            }
+            totalItems += validItems.size();
+            if (totalItems > MAX_ITEMS) {
+                throw new BizException("检查项最多 " + MAX_ITEMS + " 项");
+            }
+
+            groupIndex++;
+            String groupCode = "PKG" + packageId + "_G" + groupIndex;
+            packageMapper.insertGroup(groupName, groupCode, groupIndex);
+            // 事务内是同一个连接,紧跟 insert 取 LAST_INSERT_ID() 拿到刚建的组 id
+            Long groupId = packageMapper.lastInsertId();
+            if (groupId == null) {
+                throw new BizException("检查组保存失败,请重试");
+            }
+            packageMapper.insertPackageGroup(packageId, groupId, groupIndex);
+
+            int itemIndex = 0;
+            for (Map<?, ?> item : validItems) {
+                itemIndex++;
+                packageMapper.insertItem(
+                        groupId,
+                        clean(item.get("name"), 100, "检查项名称"),
+                        groupCode + "_I" + itemIndex,
+                        clean(item.get("note"), 100, "检查项说明"),
+                        itemIndex);
+            }
+        }
+    }
+
+    /** 取字符串并做长度校验;超长直接报错,不静默截断(截断后用户以为存进去了) */
+    private static String clean(Object value, int maxLength, String fieldLabel) {
+        if (value == null) {
+            return "";
+        }
+        String s = String.valueOf(value).trim();
+        if (s.length() > maxLength) {
+            throw new BizException("「" + fieldLabel + "」不能超过 " + maxLength + " 个字");
+        }
+        return s;
     }
 
     @Override

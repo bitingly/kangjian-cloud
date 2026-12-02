@@ -90,11 +90,12 @@ const isNew = computed(() => route.params.id === 'new')
 const loading = ref(false)
 const saving = ref(false)
 const activeGroups = ref([0])
-const categories = ['入职体检', '女性专项', '中老年体检', '青少年体检', '职业健康']
+// 分类从接口取,不再写死:库里没有的分类选中后后端翻译不出 category_id,会存成 null
+const categories = ref([])
 
 const form = reactive({
   name: '',
-  category: '入职体检',
+  category: '',
   price: 299,
   originPrice: 399,
   desc: '',
@@ -138,13 +139,24 @@ async function onSave() {
 }
 
 onMounted(async () => {
-  if (isNew.value) return
   loading.value = true
   try {
+    // 分类下拉
+    const cateRes = await crud.list('category', { page: 1, size: 100 })
+    categories.value = (cateRes.list || []).map((c) => c.name).filter(Boolean)
+
+    if (isNew.value) {
+      form.category = categories.value[0] || ''
+      return
+    }
     const data = await crud.getOne('package', route.params.id)
     Object.assign(form, data)
     if (!form.groups) {
       form.groups = [{ name: '一般检查', items: [{ name: '身高体重', note: '' }] }]
+    }
+    // 老数据的分类可能已下线或改名,兜底到第一个可选值,避免下拉显示空白
+    if (!categories.value.includes(form.category)) {
+      form.category = categories.value[0] || form.category
     }
   } finally {
     loading.value = false

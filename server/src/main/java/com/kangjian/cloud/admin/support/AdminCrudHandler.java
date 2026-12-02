@@ -95,6 +95,10 @@ public abstract class AdminCrudHandler<E> {
     protected void beforeUpdate(E entity, Map<String, Object> dto) {
     }
 
+    /** 更新后写关联表(如套餐的检查组结构):此时主表已落库,可以安全按 id 重建子表 */
+    protected void afterUpdate(E entity, Map<String, Object> dto) {
+    }
+
     protected void beforeDelete(E entity) {
     }
 
@@ -201,6 +205,7 @@ public abstract class AdminCrudHandler<E> {
         fromDTO(body, entity);
         beforeUpdate(entity, body);
         mapper().updateById(entity);
+        afterUpdate(entity, body);
         // 重新读一次:update_time 是库/自动填充写的,不回读会拿到旧值(规则页的"更新时间"就靠它)
         return view(require(id));
     }

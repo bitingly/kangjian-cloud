@@ -44,4 +44,85 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
             """)
     java.util.List<com.kangjian.cloud.product.pkg.vo.PackageCountVo> selectCountsByPackageIds(
             @org.apache.ibatis.annotations.Param("packageIds") java.util.Collection<Long> packageIds);
+
+    /* ==================== 写:套餐的检查组 / 检查项结构 ==================== */
+
+    /*
+     * 数据模型说明:pms_item 挂在 pms_group 下,组再由 pms_package_group 挂到套餐。
+     * 组是共享的(一个"一般检查"可以同时属于多个套餐),所以管理端改某个套餐的结构时
+     * 不能去改共享组,否则会把别的套餐一起改掉。
+     * 这里给每个套餐生成专属组,code 用 PKG{packageId}_G{n} 标记归属;
+     * 保存时先取出该套餐挂的组,筛出专属组按 id 删除,再按提交的结构重建。
+     *
+     * 为什么不在 SQL 里按 code 前缀匹配:pms_group.code 是 utf8mb4_general_ci,
+     * 而 CONCAT('PKG', #{id}, '_G') 按连接默认 collation(0900_ai_ci) 生成,
+     * 两者比较会直接报 Illegal mix of collations。改成"Java 里判前缀 + 按 id 删"最稳。
+     */
+
+    /** 该套餐当前挂的所有组 id */
+    @org.apache.ibatis.annotations.Select("SELECT group_id FROM pms_package_group WHERE package_id = #{packageId}")
+    java.util.List<Long> selectPackageGroupIds(@org.apache.ibatis.annotations.Param("packageId") Long packageId);
+
+    /** 批量取组的 code,用来在 Java 里判断哪些是套餐专属组 */
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT id, code FROM pms_group
+             WHERE id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    java.util.List<com.kangjian.cloud.product.pkg.vo.GroupCodeVo> selectGroupCodes(
+            @org.apache.ibatis.annotations.Param("ids") java.util.Collection<Long> ids);
+
+    /** 按组 id 批量删检查项 */
+    @org.apache.ibatis.annotations.Delete("""
+            <script>
+            DELETE FROM pms_item WHERE group_id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    int deleteItemsByGroupIds(@org.apache.ibatis.annotations.Param("ids") java.util.Collection<Long> ids);
+
+    /** 删掉该套餐与所有组的关联 */
+    @org.apache.ibatis.annotations.Delete("DELETE FROM pms_package_group WHERE package_id = #{packageId}")
+    int deletePackageGroupLinks(@org.apache.ibatis.annotations.Param("packageId") Long packageId);
+
+    /** 按组 id 批量删组(只传专属组 id,共享组不会进来) */
+    @org.apache.ibatis.annotations.Delete("""
+            <script>
+            DELETE FROM pms_group WHERE id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    int deleteGroupsByIds(@org.apache.ibatis.annotations.Param("ids") java.util.Collection<Long> ids);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO pms_group (name, code, sort, status)
+            VALUES (#{name}, #{code}, #{sort}, 1)
+            """)
+    int insertGroup(@org.apache.ibatis.annotations.Param("name") String name,
+                    @org.apache.ibatis.annotations.Param("code") String code,
+                    @org.apache.ibatis.annotations.Param("sort") int sort);
+
+    /** 紧跟 insertGroup 取自增 id;事务内是同一个连接,LAST_INSERT_ID() 才安全 */
+    @org.apache.ibatis.annotations.Select("SELECT LAST_INSERT_ID()")
+    Long lastInsertId();
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO pms_item (group_id, name, code, ref_range, result_type, price, sort, status)
+            VALUES (#{groupId}, #{name}, #{code}, #{refRange}, 1, 0.00, #{sort}, 1)
+            """)
+    int insertItem(@org.apache.ibatis.annotations.Param("groupId") Long groupId,
+                   @org.apache.ibatis.annotations.Param("name") String name,
+                   @org.apache.ibatis.annotations.Param("code") String code,
+                   @org.apache.ibatis.annotations.Param("refRange") String refRange,
+                   @org.apache.ibatis.annotations.Param("sort") int sort);
+
+    @org.apache.ibatis.annotations.Insert("""
+            INSERT INTO pms_package_group (package_id, group_id, sub_price, sort)
+            VALUES (#{packageId}, #{groupId}, 0.00, #{sort})
+            """)
+    int insertPackageGroup(@org.apache.ibatis.annotations.Param("packageId") Long packageId,
+                           @org.apache.ibatis.annotations.Param("groupId") Long groupId,
+                           @org.apache.ibatis.annotations.Param("sort") int sort);
 }

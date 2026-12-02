@@ -78,14 +78,16 @@ public class AdminStatsService {
                 .eq(CheckinEntity::getCheckinDate, today)
                 .eq(CheckinEntity::getQueueStatus, 2)));
 
+        // 近 7 日趋势按【订单创建时间】计数,口径和 todayOrders 一致;
+        // 之前按 exam_date 数预约,会出现"今日订单 6、柱子 0"的对不上
         List<String> dates = new ArrayList<>(7);
         List<Long> trend = new ArrayList<>(7);
         for (int i = 6; i >= 0; i--) {
             LocalDate d = today.minusDays(i);
             dates.add(d.format(MD));
-            trend.add(nvl(appointmentMapper.selectCount(new LambdaQueryWrapper<AppointmentEntity>()
-                    .eq(AppointmentEntity::getExamDate, d)
-                    .ne(AppointmentEntity::getStatus, 2))));
+            trend.add(nvl(orderMapper.selectCount(new LambdaQueryWrapper<OrderEntity>()
+                    .ge(OrderEntity::getCreateTime, d.atStartOfDay())
+                    .lt(OrderEntity::getCreateTime, d.plusDays(1).atStartOfDay()))));
         }
 
         Map<String, Object> m = new LinkedHashMap<>();
