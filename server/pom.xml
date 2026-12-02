@@ -110,6 +110,12 @@
             <version>4.40.1085.ALL</version>
         </dependency>
 
+        <!-- 测试:JUnit 5 + Mockito + AssertJ(只参与 test,不打进 jar) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
