@@ -3,12 +3,14 @@ package com.kangjian.cloud.admin.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.kangjian.cloud.appointment.entity.AppointmentEntity;
 import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
+import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.checkin.entity.CheckinEntity;
 import com.kangjian.cloud.checkin.mapper.CheckinMapper;
 import com.kangjian.cloud.checkin.service.CheckinService;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.report.service.ReportGenerateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ public class AdminOpsService {
     private final AppointmentMapper appointmentMapper;
     private final PackageMapper packageMapper;
     private final CheckinService checkinService;
+    private final ReportGenerateService reportGenerateService;
 
     /* ==================== 叫号队列 ==================== */
 
@@ -92,12 +95,30 @@ public class AdminOpsService {
         log.info("[MIS叫号] id={} queueNo={}", id, c.getQueueNo());
     }
 
-    /** 完成:置为已完成 */
-    public void finishQueue(Long id) {
+    /**
+     * 完成:置为已完成,并生成体检报告。
+     * <p>
+     * 报告生成是幂等的(一次体检只出一份),所以重复点"完成"不会重复出报告,
+     * 只会在第一次真正写入,后续直接返回已存在的那份。
+     *
+     * @return reportNo / itemCount / abnormalCount / alreadyExisted,前端提示用
+     */
+    public Map<String, Object> finishQueue(Long id, Long operId) {
         CheckinEntity c = requireCheckin(id);
         c.setQueueStatus(3);
         checkinMapper.updateById(c);
-        log.info("[MIS叫号] 完成 id={} queueNo={}", id, c.getQueueNo());
+
+        ReportGenerateService.GenerateResult result = reportGenerateService.generate(c.getAppointmentId(), operId);
+        log.info("[MIS叫号] 完成 id={} queueNo={} reportNo={} 项数={} 异常={}",
+                id, c.getQueueNo(), result.reportNo(), result.itemCount(), result.abnormalCount());
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("queueNo", c.getQueueNo());
+        m.put("reportNo", result.reportNo());
+        m.put("itemCount", result.itemCount());
+        m.put("abnormalCount", result.abnormalCount());
+        m.put("alreadyExisted", result.alreadyExisted());
+        return m;
     }
 
     /* ==================== 签到核销 ==================== */
@@ -174,7 +195,9 @@ public class AdminOpsService {
             m.put("customerName", a.getMemberName());
             m.put("phone", a.getMemberPhone());
             m.put("packageName", p == null ? "" : p.getName());
-            m.put("checkinCode", c != null ? c.getQueueNo() : a.getApptNo());
+            // 签到码始终是"预约单号后 6 位",已签到也不会变成排队号(A001 是队列号,不是签到码)
+            m.put("checkinCode", AppointmentCreateService.checkinCode(a.getApptNo()));
+            m.put("queueNo", c == null ? "" : c.getQueueNo());
             m.put("checkinTime", c == null ? "" : c.getCheckinTime());
             m.put("status", c == null ? "待签到" : "已签到");
             list.add(m);

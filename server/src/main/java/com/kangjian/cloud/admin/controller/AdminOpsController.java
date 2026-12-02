@@ -41,11 +41,10 @@ public class AdminOpsController {
         return R.ok();
     }
 
-    @Operation(summary = "完成:置为已完成")
+    @Operation(summary = "完成体检:置为已完成并生成报告")
     @PostMapping("/queue/finish")
-    public R<Void> finish(@RequestBody Map<String, Object> body) {
-        opsService.finishQueue(requireId(body));
-        return R.ok();
+    public R<Map<String, Object>> finish(@RequestBody Map<String, Object> body) {
+        return R.ok(opsService.finishQueue(requireId(body), UserContext.getUserId()));
     }
 
     @Operation(summary = "签到核销(排队号或预约单号)")
