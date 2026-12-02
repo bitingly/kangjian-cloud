@@ -67,7 +67,7 @@ public class PackageService {
                 .map(e -> toVO(e, categoryNames.get(e.getCategoryId())))
                 .toList();
 
-        // ★ 列表页卡片要显示"X 个检查组 · Y 个检查项":批量统计后回填(groupCount/itemCount
+        // 列表页卡片要显示"X 个检查组 · Y 个检查项":批量统计后回填(groupCount/itemCount
         //   原来只有详情接口填,列表页拿到 null → 卡片那行字永远不显示)
         fillCounts(list);
 
@@ -104,11 +104,11 @@ public class PackageService {
 
         // ⑤ 复用已有的 toVO(注意它是两个参数的)
         PackageVo vo = toVO(e, categoryName);
-        // ★ 详情才查检查项(列表不查,否则每条套餐都要多打一次两表 JOIN)
+        // 详情才查检查项(列表不查,否则每条套餐都要多打一次两表 JOIN)
         List<PackageItemVo> items = packageMapper.selectItemsByPackageId(id);
         vo.setItems(items);
 
-        // ★ 前端详情页要"套餐 → 检查组 → 检查项"三层结构,这里按 groupName 分组
+        // 前端详情页要"套餐 → 检查组 → 检查项"三层结构,这里按 groupName 分组
         //   LinkedHashMap 保证分组顺序 = SQL 里 ORDER BY g.sort 的顺序
         Map<String, List<PackageItemVo>> grouped = new LinkedHashMap<>();
         for (PackageItemVo item : items) {

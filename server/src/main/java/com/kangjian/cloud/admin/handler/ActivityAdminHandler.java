@@ -18,7 +18,7 @@ import java.util.Map;
  * domain = activity → mkt_activity(营销活动,由 V16 重建)。
  * 前端列:id / name / type / scope / startTime / endTime / status
  *
- * <p>★ 这个域最特殊:前端的 status 是【进行中 / 未开始 / 已结束】,而表里 status 只是启用标志。
+ * <p>这个域最特殊:前端的 status 是【进行中 / 未开始 / 已结束】,而表里 status 只是启用标志。
  * 所以:
  * <ul>
  *   <li>展示:status=0(停用)→ 已结束;否则按 now 与 start_time / end_time 实时推导;</li>

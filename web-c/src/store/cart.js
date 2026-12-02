@@ -3,13 +3,13 @@ import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getCart, addToCart, updateCartItem, removeCartItem } from '@/api/cart'
 
-/** ★ 与后端 CartAddDTO / CartUpdateDTO 的 @Max(10) 保持一致 */
+/** 与后端 CartAddDTO / CartUpdateDTO 的 @Max(10) 保持一致 */
 export const MAX_QUANTITY = 10
 
 /**
  * 购物车 store。
- * ★ 所有写操作返回 boolean:调用方(组件)据此决定要不要弹"成功"。
- *   request.js 在业务失败时【不抛错】而是返回 [],所以不能靠 try/catch 判断 ✗
+ * 所有写操作返回 boolean:调用方(组件)据此决定要不要弹"成功"。
+ *   request.js 在业务失败时【不抛错】而是返回 [],所以不能靠 try/catch 判断 
  *   -> 统一用"操作前后状态是否变化"来判断成功 ✓
  */
 export const useCartStore = defineStore('cart', () => {

@@ -10,9 +10,9 @@ import java.math.BigDecimal;
 
 /**
  * 购物车项(VO —— 字段对齐前端 Cart.vue / store/cart.js)。
- * ★ 不含 storeName:门店在结算页选,购物车不展示(前端表格没有门店列)。
- * ★ 不含 customerId:内部字段,不返回给前端。
- * ★ 不含 amount:前端自己算 price * quantity,后端给了反而两份真相。
+ * 不含 storeName:门店在结算页选,购物车不展示(前端表格没有门店列)。
+ * 不含 customerId:内部字段,不返回给前端。
+ * 不含 amount:前端自己算 price * quantity,后端给了反而两份真相。
  */
 @Data
 @Builder

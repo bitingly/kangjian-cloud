@@ -17,17 +17,17 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 退款执行器(P0-9):把"调渠道退款"这一步从订单取消的事务里抠出来。
+ * 退款执行器:把"调渠道退款"这一步从订单取消的事务里抠出来。
  *
- * 为什么必须单独一个 bean:
- *   ★ 事务里调远程接口 = 反模式。支付宝退款是【不可逆】的,钱退回去了,
+ * 必须单独一个 bean的原因：
+ *   事务里调远程接口 = 反模式。支付宝退款是【不可逆】的,钱退回去了,
  *     后面任何 insert/update 抛异常都会把本地记录一起回滚 → 钱退了、系统里查无此事。
- *   ★ 顺序反过来:调用方先在事务 A 里落一条 status=0(处理中)的退款单并提交,
+ *   顺序反过来:调用方先在事务 A 里落一条 status=0(处理中)的退款单并提交,
  *     再调这里 doRefund()。远程调用【不在任何事务里】执行。
- *   ★ 失败时用一个小事务把退款单置 2 已驳回;成功/失败的状态推进由调用方的
+ *   失败时用一个小事务把退款单置 2 已驳回;成功/失败的状态推进由调用方的
  *     事务 B 负责(这样"退款单置 3 + 订单置已取消"还在同一个事务里)。
  *
- * 为什么不用 @Transactional 注解:
+ * 不用 @Transactional 注解的原因：
  *   注解是给"整个方法一个事务"用的,而这里恰恰要求远程调用在事务【外】,
  *   只有写库那一小段才需要事务 —— 所以直接用 TransactionTemplate 把边界画在代码上。
  */
@@ -60,7 +60,7 @@ public class RefundExecutor {
 
         RefundResult result;
         try {
-            // ★ 远程调用:不可逆,且不在事务里
+            // 远程调用:不可逆,且不在事务里
             result = channel.refund(RefundContext.builder()
                     .payNo(task.getPayNo())
                     .refundNo(task.getRefundNo())
@@ -99,9 +99,9 @@ public class RefundExecutor {
     /**
      * 把退款单置成 2 已驳回(退款失败)。
      *
-     * ★ oms_refund.status 只有 0待审核 1已通过 2已驳回 3已退款 —— 没有"失败"这个值,
+     * oms_refund.status 只有 0待审核 1已通过 2已驳回 3已退款 —— 没有"失败"这个值,
      *   用 2 语义最接近(渠道拒不退款 / 退款没成),失败原因写进 audit_remark 备查。
-     * ★ 单独开事务:这个写入必须活下来,不能跟着后面的业务异常一起回滚。
+     * 单独开事务:这个写入必须活下来,不能跟着后面的业务异常一起回滚。
      */
     private void markFailed(Long refundId, String reason) {
         if (refundId == null) {

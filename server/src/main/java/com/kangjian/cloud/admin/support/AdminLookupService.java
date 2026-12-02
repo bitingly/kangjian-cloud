@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
 /**
  * 管理端列表的"批量补数据"服务。
  *
- * <p>★ 唯一的原则:绝不在循环里查库。
+ * <p>唯一的原则:绝不在循环里查库。
  * 列表接口的固定套路是 —— 先按条件分页查主表拿到本页 id,再用 {@code IN (...) + GROUP BY}
  * 或 {@code IN (...)} 一次查完统计/关联,最后在内存里按 id 拼到行数据上。
  * 一页 10 条,无论多少个计算字段,额外 SQL 都是常数条(通常是 1~4 条)。
@@ -197,7 +197,7 @@ public class AdminLookupService {
 
     /**
      * 客户 id → (订单数, 累计消费)。
-     * ★ 口径:只统计"已付款且没取消"的订单 status ∈ (1 已支付待约号, 2 已预约待体检, 3 已完成)。
+     * 口径:只统计"已付款且没取消"的订单 status ∈ (1 已支付待约号, 2 已预约待体检, 3 已完成)。
      *   0 待支付不算消费,4 已取消 / 5 退款中也不算 —— 否则客户档案的"累计消费"会虚高。
      *   金额取 pay_amount(实付,已扣优惠)。
      */
@@ -222,7 +222,7 @@ public class AdminLookupService {
 
     /**
      * 客户 id → 上次体检日期(app_appointment 一次 GROUP BY MAX(exam_date))。
-     * ★ 只算有效预约 status ∈ (0 待体检, 1 已完成);已取消(2)/已改约(3)不算"去过体检"。
+     * 只算有效预约 status ∈ (0 待体检, 1 已完成);已取消(2)/已改约(3)不算"去过体检"。
      */
     public Map<Long, LocalDate> lastExamDates(Collection<Long> customerIds) {
         if (isEmpty(customerIds)) {

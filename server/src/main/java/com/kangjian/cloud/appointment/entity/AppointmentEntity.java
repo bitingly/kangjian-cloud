@@ -11,10 +11,10 @@ import java.time.LocalDate;
 /**
  * 预约单(app_appointment)—— 一次"履约":谁、哪天、去哪家店、查什么套餐。
  *
- * ★ 表里有 deleted 列 → 继承 BaseEntity(逻辑删除),create_time/update_time 也在父类
- * ★ id 必须自己声明 —— BaseEntity 里没有 id
- * ★ exam_date 是 DATE 类型 → 用 LocalDate(不是 LocalDateTime)
- * ★ 唯一索引现状(和 DDL / 迁移保持一致,别再照旧文档写"三道护栏"):
+ * 表里有 deleted 列 → 继承 BaseEntity(逻辑删除),create_time/update_time 也在父类
+ * id 必须自己声明 —— BaseEntity 里没有 id
+ * exam_date 是 DATE 类型 → 用 LocalDate(不是 LocalDateTime)
+ * 唯一索引现状(和 DDL / 迁移保持一致,别再照旧文档写"三道护栏"):
  *     uk_appt_no          预约单号唯一 —— 仍然生效
  *     uk_appt_order_item  已被 V9__drop_uk_appt_order_item.sql 删掉(取消预约后允许同一明细重新预约)
  *     uk_appt_idem        V1 建了 idempotent_key 上的唯一索引,但本类【不映射该列】:

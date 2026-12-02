@@ -46,7 +46,7 @@ public class OrderQueryService {
 
     /**
      * 我的订单列表(可按状态中文或数字过滤)。
-     * ★ 分页:MyBatis-Plus 的 PaginationInnerInterceptor 配了就得用上 ——
+     * 分页:MyBatis-Plus 的 PaginationInnerInterceptor 配了就得用上 ——
      *   传了 page + pageSize 就走 selectPage(插件自动补 count SQL,total 是真总数);
      *   两个都不传(现有前端就是这样)维持老行为:一次返回全部,此时 total = 全量条数。
      */
@@ -62,14 +62,14 @@ public class OrderQueryService {
             wrapper.eq(OrderEntity::getStatus, status);
         }
 
-        // ★ 只有 page 和 pageSize 都有效时才真分页(单给一个 = 调用方没想分页,别擅自截断数据)
+        // 只有 page 和 pageSize 都有效时才真分页(单给一个 = 调用方没想分页,别擅自截断数据)
         List<OrderEntity> orders;
         long total;
         if (page != null && pageSize != null && page > 0 && pageSize > 0) {
             int size = Math.min(pageSize, 100);          // 一页最多 100,防止被一次拉爆
             IPage<OrderEntity> p = orderMapper.selectPage(new Page<>(page, size), wrapper);
             orders = p.getRecords();
-            total = p.getTotal();                        // ★ 真总数,不再是本页条数
+            total = p.getTotal();                        // 真总数,不再是本页条数
         } else {
             orders = orderMapper.selectList(wrapper);
             total = orders.size();                       // 全量模式:total 就是全量条数(语义正确)
@@ -111,7 +111,7 @@ public class OrderQueryService {
         return RPage.of(total, list);
     }
 
-    /** 订单详情(★ 必须同时带 orderNo 和 customerId) */
+    /** 订单详情(必须同时带 orderNo 和 customerId) */
     public OrderDetailVO detail(String orderNo) {
         Long customerId = UserContext.getUserId();
 
@@ -133,7 +133,7 @@ public class OrderQueryService {
         StoreEntity store = order.getStoreId() == null ? null : storeMapper.selectById(order.getStoreId());
         CustomerEntity customer = customerMapper.selectById(customerId);
 
-        // ★ 预约日期/时段:订单表不存这两个字段,取这笔订单最新一条【未取消】的预约单
+        // 预约日期/时段:订单表不存这两个字段,取这笔订单最新一条【未取消】的预约单
         //   (取消后可以重新约号,所以按 id 倒序取最新;取消掉的那条 status=2 要排除)
         AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, order.getId())
@@ -177,7 +177,7 @@ public class OrderQueryService {
 
     /**
      * 前端传的可能是中文("待支付")也可能是数字,都能处理;空则不过滤。
-     * ★ 没有 "退款中" → 5:全项目没有代码把订单写成 5(退款进度在 oms_refund.status),
+     * 没有 "退款中" → 5:全项目没有代码把订单写成 5(退款进度在 oms_refund.status),
      *   这条分支永远是死代码,已删。传 "5" 会走 default 的数字分支,查不到行而已。
      */
     private static Integer parseStatus(String raw) {

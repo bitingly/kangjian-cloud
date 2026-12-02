@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 
 /**
  * 可用优惠券(结算页展示)。
- * ★ 只返回前端要用的字段:total/received/perLimit 是运营内部数据,不给前端
+ * 只返回前端要用的字段:total/received/perLimit 是运营内部数据,不给前端
  */
 @Data
 @Builder

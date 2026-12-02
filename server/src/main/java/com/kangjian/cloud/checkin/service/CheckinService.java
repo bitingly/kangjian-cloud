@@ -32,22 +32,22 @@ import java.util.stream.Collectors;
  *  ③ uk_checkin_appt 唯一索引:一次预约只能签一次(重复点不会重复发排队号);
  *  ④ 排队号 = 当天【该门店】已签到人数 + 1,格式 A012。
  *
- * ★ P1-3:排队号要按门店独立编号
+ * 排队号要按门店独立编号
  *   app_checkin 原来没有 store_id,只能查"全表当天签到数",结果中心店 A001、高新店 A002,
  *   两家店的号连在一起,前台按号叫号必然乱。现在把 store_id / checkin_date 冗余到签到表,
  *   按 (store_id, checkin_date) 计数,(store_id, checkin_date, queue_no) 建唯一索引。
  *
- * ★ P1-3 并发重号:不用分布式锁,用「唯一索引 + 撞了就 +1 重试」
+ * 并发重号:不用分布式锁,用「唯一索引 + 撞了就 +1 重试」
  *   两个不同门店/不同预约同时签到,可能都算出 A006;唯一索引只让一个成功,
  *   另一个捕 DuplicateKeyException 后换成 A007 再试(最多 32 次)。
  *   取舍:号段可能因为失败重试出现"空洞"(A006 被抢后本单变成 A007),但绝不会重号;
  *   相比 Redis/分布式锁,不引入新组件、不跨机器,代价只是极端并发下多一次 insert。
  *
- * ★ P1-4 同一预约并发签到:进门先对预约行 SELECT ... FOR UPDATE
+ * 同一预约并发签到:进门先对预约行 SELECT ... FOR UPDATE
  *   同一张预约的并发请求在这里串行;第二个拿到锁时第一个已提交,
  *   后面的"查签到记录"一定能看到它,于是直接返回原排队号 —— 不会撞 uk_checkin_appt 报 500。
  *
- * ★ 事务隔离级别显式降到 READ_COMMITTED(只影响这一个事务)
+ * 事务隔离级别显式降到 READ_COMMITTED(只影响这一个事务)
  *   MySQL 默认 REPEATABLE READ:事务里第一次普通 SELECT 就固定了快照,
  *   "锁等别人提交之后再查签到记录"仍可能看不到别人刚提交的那行(快照还是旧的)。
  *   READ_COMMITTED 每条语句读最新已提交数据 → 并发判定和"撞号 +1 重试"都按最新数据算,
@@ -71,7 +71,7 @@ public class CheckinService {
     public CheckinEntity checkin(Long appointmentId) {
         Long customerId = UserContext.getUserId();
 
-        // ★ P1-4:锁预约行。同一张预约的并发签到在这里排队,不会两个都走到 insert
+        // 锁预约行。同一张预约的并发签到在这里排队,不会两个都走到 insert
         AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getId, appointmentId)
                 .eq(AppointmentEntity::getCustomerId, customerId)
@@ -95,7 +95,7 @@ public class CheckinService {
             throw new BizException("只能在体检当天签到,您的预约日期是 " + appt.getExamDate());
         }
 
-        // ★ P1-3:排队号按【门店 + 当天】独立统计
+        // 排队号按【门店 + 当天】独立统计
         int baseSeq = nextSeq(appt.getStoreId(), today);
 
         for (int attempt = 0; attempt < MAX_QUEUE_RETRY; attempt++) {
@@ -149,7 +149,7 @@ public class CheckinService {
 
     /**
      * 批量查签到记录(预约列表用)。
-     * ★ P1-5:原来 list() 对每条预约调一次 findByAppointmentId → 20 条预约 20 次 SQL,
+     * 原来 list() 对每条预约调一次 findByAppointmentId → 20 条预约 20 次 SQL,
      *   现在一次 in(...) 查完,做成 Map 传进 VO 组装。
      */
     public Map<Long, CheckinEntity> mapByAppointmentIds(Collection<Long> appointmentIds) {

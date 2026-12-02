@@ -23,9 +23,9 @@ public class GlobalExceptionHandler {
     /** ① 业务异常(你自己 throw 的) */
     @ExceptionHandler(BizException.class)
     public R<Void> handleBiz(BizException e) {
-        // ★ P1-15:msg 为空时抛兜底文案 —— 以前会把 {"code":400,"msg":null} 甩给前端,
+        // msg 为空时抛兜底文案 —— 以前会把 {"code":400,"msg":null} 甩给前端,
         //   前端 body.msg || '请求失败' 只能弹"请求失败",排查时什么都看不到。
-        // ★ code 用异常自己带的(BizException(String) 仍然是 400,已有接口的返回码不变)
+        // code 用异常自己带的(BizException(String) 仍然是 400,已有接口的返回码不变)
         String msg = StringUtils.hasText(e.getMessage()) ? e.getMessage() : BizException.DEFAULT_MSG;
         log.warn("业务异常: code={} msg={}", e.getCode(), msg);
         return R.fail(e.getCode(), msg);
@@ -53,7 +53,7 @@ public class GlobalExceptionHandler {
     /** ④ 兜底:任何没被上面接住的异常 */
     @ExceptionHandler(Exception.class)
     public R<Void> handleException(Exception e) {
-        log.error("系统异常", e);   // ★ 完整堆栈只进日志
+        log.error("系统异常", e);   // 完整堆栈只进日志
         return R.fail(RCode.INTERNAL_ERROR.getCode(), "服务器开小差了,请稍后再试");
     }
     /** ⑤ 缺少必填参数 —— 兜底:技术细节进日志,人话返回前端 */

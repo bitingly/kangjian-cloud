@@ -77,7 +77,7 @@ async function load() {
 }
 
 onMounted(async () => {
-  // ★ 先加载套餐:不能被分类接口的失败拖累
+  // 先加载套餐:不能被分类接口的失败拖累
   load()
   try {
     categories.value = (await listCategories()) || []

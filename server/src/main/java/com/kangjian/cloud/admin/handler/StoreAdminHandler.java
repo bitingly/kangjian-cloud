@@ -20,7 +20,7 @@ import java.util.Objects;
  * domain = store → pms_store(门店)。
  * 前端列:id / name / address / phone / deptName / capacity / status
  *
- * <p>★ 门店和部门是一对一的(pms_store.dept_id NOT NULL + uk_store_dept):
+ * <p>门店和部门是一对一的(pms_store.dept_id NOT NULL + uk_store_dept):
  * 前端表单里没有 deptId,只有只读的 deptName。所以
  * <ul>
  *   <li>新增:自动建一个同名的 STORE 部门并挂上(否则 dept_id 为空插不进去);</li>

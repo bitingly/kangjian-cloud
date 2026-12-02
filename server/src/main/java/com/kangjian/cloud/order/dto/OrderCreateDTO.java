@@ -9,8 +9,8 @@ import lombok.Data;
 /**
  * 下单请求。
  *
- * ★ 只收"用户的选择":去哪个门店、哪天哪个时段、用哪张券、本次操作的幂等键。
- * ★ 绝不收:商品列表、金额、customerId,用户 id 从 token 取,商品从购物车勾选项取,
+ * 只收"用户的选择":去哪个门店、哪天哪个时段、用哪张券、本次操作的幂等键。
+ * 绝不收:商品列表、金额、customerId,用户 id 从 token 取,商品从购物车勾选项取,
  *   金额由后端按套餐实时价计算 —— 前端传的金额一律不可信(F12 可改)。
  */
 @Data
@@ -38,9 +38,9 @@ public class OrderCreateDTO {
     private Long couponId;
 
     /**
-     * ★ 幂等键:前端进入结算页时生成一次,重复点击"提交订单"复用同一个。
+     * 幂等键:前端进入结算页时生成一次,重复点击"提交订单"复用同一个。
      * 后端 oms_order 上有唯一索引 uk_order_customer_idem(customer_id, idempotent_key),
-     * 同一个用户用同一个 key 只会产生一笔订单;不同用户之间互不影响(P1-1)。
+     * 同一个用户用同一个 key 只会产生一笔订单;不同用户之间互不影响。
      */
     @NotBlank(message = "请求无效,请刷新页面后重试")
     @Size(max = 64, message = "幂等键过长")

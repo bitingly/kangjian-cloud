@@ -21,10 +21,10 @@ import java.math.RoundingMode;
 /**
  * 支付宝渠道(电脑网站支付 alipay.trade.page.pay)。
  *
- * ★ @Component("alipay") 的名字必须和 PayProperties.channel 配的值一致
+ * @Component("alipay") 的名字必须和 PayProperties.channel 配的值一致
  *   PaymentService 里 channels.get(properties.getChannel()) 靠这个 key 取实现
  *
- * ★ AlipayClient 懒加载:没有配置密钥时(比如本地用 mock 渠道),
+ * AlipayClient 懒加载:没有配置密钥时(比如本地用 mock 渠道),
  *   启动不应该因为支付宝配置为空而失败 —— 只有真正调用时才报"未配置"
  */
 @Slf4j
@@ -66,10 +66,10 @@ public class AlipayPaymentChannel implements PaymentChannel {
     }
 
     /**
-     * 查渠道【实收金额】(P1-19):复用同一个 alipay.trade.query,
+     * 查渠道【实收金额】:复用同一个 alipay.trade.query,
      * 只有"查询成功且已支付"才返回 total_amount 解析出来的金额。
      *
-     * ★ 未支付 / 没有 total_amount / 解析失败 → 返回 null(交回调用方跳过这一层比对),
+     * 未支付 / 没有 total_amount / 解析失败 → 返回 null(交回调用方跳过这一层比对),
      *   绝不因为"拿不到金额"就把一笔已确认的支付卡住。
      */
     @Override

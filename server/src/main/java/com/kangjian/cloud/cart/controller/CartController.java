@@ -27,7 +27,7 @@ import java.util.List;
  * C 端购物车(需要登录,未在 WebMvcConfig 放行)。
  * 按操作拆 Service:加购 / 查询 / 修改 / 删除 各一个。
  *
- * ★ 路径必须和前端 src/api/cart.js 对齐:
+ * 路径必须和前端 src/api/cart.js 对齐:
  *   GET    /api/c/cart              我的购物车
  *   POST   /api/c/cart              加购      body {packageId}
  *   PUT    /api/c/cart/{id}         改数量/勾选 body {quantity} 或 {selected}

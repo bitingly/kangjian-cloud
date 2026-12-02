@@ -34,7 +34,7 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * 业务:已支付订单 → 填体检人(姓名+身份证+手机号)+ 日期时段 → 扣号源 → 生成预约单 → 订单 1→2
  *
- * 为什么要实名:
+ * 要实名的原因：
  *   体检中心到店要用身份证核验"来的人就是预约的人",只有签到码不行 —— 谁都能拿着别人的码去
  *
  * 关键点:
@@ -72,7 +72,7 @@ public class AppointmentCreateService {
         }
 
         // ② 幂等:这单已经约过 → 返回那张预约单
-        // ★ 只算"还有效"的预约(0待体检/1已完成/3已改约):已取消(2)的不算,
+        // 只算"还有效"的预约(0待体检/1已完成/3已改约):已取消(2)的不算,
         //   否则用户取消预约后想重新预约,会被幂等逻辑直接返回那张已取消的单
         AppointmentEntity exist = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, order.getId())
@@ -111,7 +111,7 @@ public class AppointmentCreateService {
             throw new BizException("体检日期格式不正确");
         }
 
-        // ⑦ ★ 同一体检人同一天同门店不能重复预约(实名制的业务规则,和改约共用)
+        // ⑦ 同一体检人同一天同门店不能重复预约(实名制的业务规则,和改约共用)
         duplicateChecker.assertNoDuplicate(order.getStoreId(), examDate, memberName, phone, null);
 
         ScheduleEntity schedule = scheduleMapper.selectOne(new LambdaQueryWrapper<ScheduleEntity>()
@@ -169,8 +169,8 @@ public class AppointmentCreateService {
     /**
      * 身份证脱敏:110101199003071234 → 110********1234。
      *
-     * ★ 只留前 3 后 4,中间固定 8 个星号:落库长度恒为 15,不会超 member_id_card_mask VARCHAR(20)
-     * ★ 绝不落明文(《个人信息保护法》把身份证算敏感个人信息);也不在这里校验 18 位,
+     * 只留前 3 后 4,中间固定 8 个星号:落库长度恒为 15,不会超 member_id_card_mask VARCHAR(20)
+     * 绝不落明文(《个人信息保护法》把身份证算敏感个人信息);也不在这里校验 18 位,
      *   护照/港澳台证件也要能填(见 AppointmentCreateDTO 的注释)
      */
     static String maskIdCard(String idCard) {

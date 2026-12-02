@@ -49,7 +49,7 @@ public class PackageVo {
     /** 套餐包含的检查项(平铺):只有详情接口会填,列表接口留空 */
     private List<PackageItemVo> items;
 
-    /** ★ 检查项按检查组分组后的三层结构,前端 v-for 用:只有详情接口会填 */
+    /** 检查项按检查组分组后的三层结构,前端 v-for 用:只有详情接口会填 */
     @Schema(description = "检查项分组(套餐 → 检查组 → 检查项)")
     private List<PackageGroupVo> groups;
 

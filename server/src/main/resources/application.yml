@@ -9,7 +9,7 @@ spring:
   application:
     name: kangjian-cloud-server
   config:
-    # ★ 本地私有配置(放密钥用);文件不存在也不报错
+    # 本地私有配置(放密钥用);文件不存在也不报错
     import: optional:classpath:application-local.yml
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
@@ -97,7 +97,7 @@ springdoc:
 
 kj:
   jwt:
-    # ★ 签名密钥【不进仓库】:在 application-local.yml 里配 kj.jwt.secret,
+    # 签名密钥【不进仓库】:在 application-local.yml 里配 kj.jwt.secret,
     #   或设置环境变量 JWT_SECRET(模板见 application-local.yml.example)
     expire-hours: ${JWT_EXPIRE_HOURS:24}
   email-code:
@@ -112,7 +112,7 @@ kj:
   # ---------- 支付 ----------
   pay:
     # 当前渠道:mock(本地联调,不需要任何密钥) | alipay(支付宝沙箱)
-    # ★ 默认 mock:干净 clone 下来没配密钥也能点支付(mock 直接按成功处理);
+    # 默认 mock:干净 clone 下来没配密钥也能点支付(mock 直接按成功处理);
     #   要用真实支付宝,就在 application-local.yml 的 kj.pay 下写 channel: alipay(已配)
     #   或设环境变量 PAY_CHANNEL=alipay
     channel: ${PAY_CHANNEL:mock}

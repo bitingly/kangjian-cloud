@@ -37,12 +37,12 @@ public class ProfileService {
         };
     }
 
-    /* 性别:★ 以库为准(V1__init.sql `gender` TINYINT '0未知 1男 2女') */
+    /* 性别:以库为准(V1__init.sql `gender` TINYINT '0未知 1男 2女') */
     private static final int GENDER_UNKNOWN = 0;
     private static final int GENDER_MALE    = 1;
     private static final int GENDER_FEMALE  = 2;
 
-    /** 合法值 {0,1,2};越界一律拒绝,不再原样落库(P1-13) */
+    /** 合法值 {0,1,2};越界一律拒绝,不再原样落库 */
     static void checkGender(Integer gender) {
         if (gender == null) {
             return;

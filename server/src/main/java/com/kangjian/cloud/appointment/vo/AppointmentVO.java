@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 /**
  * 预约单展示对象(前端"我的预约"/"预约详情"/约号成功弹窗共用)。
  *
- * ★ 字段名对齐前端:
+ * 字段名对齐前端:
  *     checkinCode  → 前端弹窗里的"签到码:xxxxxx"(表里没有,取预约单号后 6 位)
  *     status       → 数字状态码(0待体检/1已完成/2已取消/3已改约),给需要判断/样式的地方
  *     statusText   → 状态中文文字(前端标签/筛选读的是这个)
@@ -30,7 +30,7 @@ public class AppointmentVO {
     @Schema(description = "预约单号", example = "AP20261128103012001")
     private String apptNo;
 
-    /** ★ 签到码:预约单号后 6 位(表里没有这个字段) */
+    /** 签到码:预约单号后 6 位(表里没有这个字段) */
     @Schema(description = "签到码", example = "12001")
     private String checkinCode;
 
@@ -60,7 +60,7 @@ public class AppointmentVO {
     @Schema(description = "体检人手机号(脱敏)", example = "138****1234")
     private String memberPhone;
 
-    /** ★ 只返回脱敏值(库里也只有脱敏值),给前台/前端做"人证对照" */
+    /** 只返回脱敏值(库里也只有脱敏值),给前台/前端做"人证对照" */
     @Schema(description = "体检人身份证(脱敏)", example = "110********1234")
     private String memberIdCard;
 

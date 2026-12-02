@@ -56,7 +56,7 @@ const list = ref([])
 
 /**
  * 还"有效"的预约:待体检(0) / 已改约(3)。
- * ★ P1-8:改约成功后后端把 status 置成 3,如果这里只认"待体检",
+ * 改约成功后后端把 status 置成 3,如果这里只认"待体检",
  *   用户改约后签到码、到店签到按钮会凭空消失,等于不让他体检了。
  */
 const ACTIVE_STATUS_TEXT = ['待体检', '已改约']
@@ -80,7 +80,7 @@ onMounted(async () => {
   try {
     const res = await listAppointments()
     const raw = Array.isArray(res) ? res : (res?.list || [])
-    // ★ 前端兜底:已取消的预约不展示(后端默认也不返回,双保险)
+    // 前端兜底:已取消的预约不展示(后端默认也不返回,双保险)
     list.value = raw.filter((a) => a.statusText !== '已取消')
   } finally {
     loading.value = false

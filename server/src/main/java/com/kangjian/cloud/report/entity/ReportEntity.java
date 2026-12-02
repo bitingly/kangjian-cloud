@@ -9,8 +9,8 @@ import java.time.LocalDateTime;
 
 /**
  * 体检报告(app_report)。
- * ★ 表里没有 deleted 列 → 不继承 BaseEntity(报告是结果数据,不做逻辑删除)
- * ★ uk_report_exam:一次体检记录只产生一份报告
+ * 表里没有 deleted 列 → 不继承 BaseEntity(报告是结果数据,不做逻辑删除)
+ * uk_report_exam:一次体检记录只产生一份报告
  */
 @Data
 @TableName("app_report")

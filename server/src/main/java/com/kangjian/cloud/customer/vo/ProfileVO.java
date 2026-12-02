@@ -8,8 +8,8 @@ import lombok.NoArgsConstructor;
 
 /**
  * 个人中心展示对象。
- * ★ 手机号、身份证【脱敏后】返回 —— 前端也标了"已脱敏,不可修改"
- * ★ 字段名对齐前端 Profile.vue:name / phone / idCard / gender / birthday / memberLevelName
+ * 手机号、身份证【脱敏后】返回 —— 前端也标了"已脱敏,不可修改"
+ * 字段名对齐前端 Profile.vue:name / phone / idCard / gender / birthday / memberLevelName
  */
 @Data
 @Builder

@@ -10,10 +10,10 @@ import java.time.LocalDateTime;
 
 /**
  * 到店签到(app_checkin)。
- * ★ uk_checkin_appt:一次预约只能签到一次
- * ★ uk_checkin_store_date_queue(store_id, checkin_date, queue_no):
+ * uk_checkin_appt:一次预约只能签到一次
+ * uk_checkin_store_date_queue(store_id, checkin_date, queue_no):
  *     排队号【按门店、按天】独立编号,并发重号时由它兜底(插入失败 → 号 +1 重试)
- * ★ 表里没有 deleted → 不继承 BaseEntity
+ * 表里没有 deleted → 不继承 BaseEntity
  */
 @Data
 @TableName("app_checkin")
@@ -26,7 +26,7 @@ public class CheckinEntity {
 
     /**
      * 门店 id(从 app_appointment 冗余过来)。
-     * ★ 不冗余就得 JOIN 预约表才能按门店统计排队号,而本表原来根本没有门店维度(见 P1-3)
+     * 不冗余就得 JOIN 预约表才能按门店统计排队号,而本表原来根本没有门店维度(
      */
     private Long storeId;
 

@@ -21,7 +21,7 @@ public class StoreService {
 
     /**
      * 门店列表(只返回营业中的门店)。
-     * ★ pms_store 没有 sort 列,所以按 id 升序;想按自定义顺序排,得先给表加列。
+     * pms_store 没有 sort 列,所以按 id 升序;想按自定义顺序排,得先给表加列。
      */
     public List<StoreVo> list() {
         return storeMapper.selectList(

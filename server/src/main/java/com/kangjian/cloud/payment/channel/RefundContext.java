@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 
 /**
  * 退款请求(给渠道的入参)。
- * ★ refundNo 是【退款请求号】,作为渠道退款的幂等键(支付宝的 out_request_no):
+ * refundNo 是【退款请求号】,作为渠道退款的幂等键(支付宝的 out_request_no):
  *   同一个退款请求号重复提交,渠道不会重复退钱。
  */
 @Data

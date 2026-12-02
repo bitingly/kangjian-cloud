@@ -17,11 +17,11 @@ import java.util.Map;
  * domain 注册表:MIS 端所有管理页面共用一套接口,靠它把 {@code /api/admin/{domain}}
  * 路由到对应的 {@link AdminCrudHandler}。
  *
- * <p>★ 这是【显式注册】而不是反射自动映射:每个 domain 一个 Handler Bean,
+ * <p>这是【显式注册】而不是反射自动映射:每个 domain 一个 Handler Bean,
  * Spring 注入进来后按 {@link AdminCrudHandler#domain()} 建索引。
  * 新增一个管理页 = 新写一个 Handler,@Component 一加就自动进表,不用改这里。
  *
- * <p>★ 未知 domain 抛业务异常 400「未知的管理模块: xxx」——
+ * <p>未知 domain 抛业务异常 400「未知的管理模块: xxx」——
  * 而不是 NPE / 404 / 500,前端能直接看到是哪一页没注册。
  */
 @Slf4j

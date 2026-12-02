@@ -18,14 +18,14 @@ import java.time.format.DateTimeParseException;
 /**
  * 改约(换日期/时段)。
  *
- * 顺序很关键:★ 先扣新号,再还旧号,最后改预约单
- *   反过来先还旧号:万一新号已满 → 事务回滚 → 旧号也退回去了 → 用户丢了原预约 ✗
+ * 顺序很关键:先扣新号,再还旧号,最后改预约单
+ *   反过来先还旧号:万一新号已满 → 事务回滚 → 旧号也退回去了 → 用户丢了原预约 
  * 整个方法一个事务:任何一步失败,号源和预约单都回到原样 ✓
  *
- * ★ P1-7:改约也要过"同一体检人同一天同一门店不能重复预约"这条规则,
+ * 改约也要过"同一体检人同一天同一门店不能重复预约"这条规则,
  *   和约号共用 {@link AppointmentDuplicateChecker}(排除自己,否则自己和自己重复)。
  *
- * ★ P1-8:改约成功后 status 置 3(已改约),不再是死的枚举值。
+ * 改约成功后 status 置 3(已改约),不再是死的枚举值。
  *   3 仍然算"有效预约":列表默认过滤只排除 2(已取消),所以还能看到;
  *   改约/取消/签到三个入口的前置状态都放开了 0 和 3,所以改约后还能再改、能取消、能签到。
  */
@@ -64,7 +64,7 @@ public class AppointmentRescheduleService {
             throw new BizException("体检日期格式不正确");
         }
 
-        // ★ P1-7:改到"同一门店同一天"时不能和该体检人的其他有效预约撞车
+        // 改到"同一门店同一天"时不能和该体检人的其他有效预约撞车
         //   (excludeAppointmentId = 自己:同一天只换时段时,自己当然也算在库里)
         duplicateChecker.assertNoDuplicate(appt.getStoreId(), examDate,
                 appt.getMemberName(), appt.getMemberPhone(), appt.getId());
@@ -84,7 +84,7 @@ public class AppointmentRescheduleService {
             throw new BizException("新时段和原时段相同,无需改约");
         }
 
-        // ★ 先扣新号
+        // 先扣新号
         if (scheduleMapper.book(target.getId(), 1) == 0) {
             throw new BizException("该时段已约满,请换一个时段");
         }
@@ -98,7 +98,7 @@ public class AppointmentRescheduleService {
         update.setScheduleId(target.getId());
         update.setExamDate(examDate);
         update.setTimeSlot(timeSlot);
-        update.setStatus(3);                                   // ★ P1-8:3 已改约
+        update.setStatus(3);                                   // 3 已改约
         appointmentMapper.updateById(update);
 
         log.info("[预约] 改约成功 apptNo={} {} {} → {} {}",

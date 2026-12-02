@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 取消【预约】(注意:不是取消订单)。
  *
- * ★ 设计要点:取消预约 ≠ 订单作废
+ * 设计要点:取消预约 ≠ 订单作废
  *   预约单变成"已取消"、号源归还,但【订单保留】并回到 status=1(已支付待约号)。
  *   用户接下来有两个选择:
  *     ① 重新预约(订单页「去约号」换时间)✓
@@ -43,7 +43,7 @@ public class AppointmentCancelService {
         if (appt == null) {
             throw new BizException("预约不存在");
         }
-        // ★ P1-8:改约后 status=3,取消也必须放行(3 仍然是没体检的有效预约)
+        // 改约后 status=3,取消也必须放行(3 仍然是没体检的有效预约)
         if (!Integer.valueOf(0).equals(appt.getStatus()) && !Integer.valueOf(3).equals(appt.getStatus())) {
             throw new BizException("该预约当前状态不可取消(已取消/已完成)");
         }
@@ -61,7 +61,7 @@ public class AppointmentCancelService {
             log.info("[预约] 取消并归还号源 scheduleId={} rows={}", appt.getScheduleId(), rows);
         }
 
-        // ③ ★ 订单保留!status 2(已预约) → 1(已支付待约号),用户可以重新预约或去取消订单退款
+        // ③ 订单保留!status 2(已预约) → 1(已支付待约号),用户可以重新预约或去取消订单退款
         if (appt.getOrderId() != null) {
             OrderEntity orderUpdate = new OrderEntity();
             orderUpdate.setId(appt.getOrderId());

@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
  *  2) 订单明细存【快照】(套餐名 + 单价),套餐日后改名调价不影响历史订单;
  *  3) 订单、明细、扣号源、清购物车 四步在同一个事务里 —— 要么全成,要么全不成;
  *  4) 幂等键 + 唯一索引 uk_order_customer_idem(customer_id, idempotent_key):
- *     同一用户重复提交只会产生一笔订单,不同用户用同一个 key 互不影响(P1-1)。
+ *     同一用户重复提交只会产生一笔订单,不同用户用同一个 key 互不影响。
  */
 @Slf4j
 @Service
@@ -59,7 +59,7 @@ public class OrderCreateService {
     private final PackageMapper packageMapper;
     private final StoreMapper storeMapper;
     private final CouponMapper couponMapper;
-    /** 用户券实例(核销用,P1-2) */
+    /** 用户券实例(核销用) */
     private final CouponUserMapper couponUserMapper;
     private final ScheduleMapper scheduleMapper;
 
@@ -72,7 +72,7 @@ public class OrderCreateService {
         }
 
         // ① 幂等快查:已经下过单就直接返回那笔订单
-        // ★ 必须带 customer_id(P1-1):幂等键是前端生成的、接口是开放的,
+        // 必须带 customer_id:幂等键是前端生成的、接口是开放的,
         //   不带 customer_id 的话用户 B 传一个和用户 A 相同的 key 就能拿到 A 的订单号/金额/状态。
         //   索引也同步改成 (customer_id, idempotent_key) —— 见 V14__order_idem_customer_scoped.sql
         OrderEntity exist = orderMapper.selectOne(new LambdaQueryWrapper<OrderEntity>()
@@ -116,9 +116,9 @@ public class OrderCreateService {
 
             OrderItemEntity item = new OrderItemEntity();
             item.setPackageId(p.getId());
-            item.setPackageName(p.getName());     // ★ 快照:套餐名
+            item.setPackageName(p.getName());     // 快照:套餐名
             item.setStoreId(dto.getStoreId());
-            item.setSubPrice(subPrice);           // ★ 快照:单价
+            item.setSubPrice(subPrice);           // 快照:单价
             item.setQuantity(c.getQuantity());
             item.setAmount(amount);
             items.add(item);
@@ -143,9 +143,9 @@ public class OrderCreateService {
         order.setIdempotentKey(idemKey);
         order.setRemark(dto.getRemark());
         orderMapper.insert(order);
-        // ★ insert 之后 order.getId() 才有值(自增主键回填)
+        // insert 之后 order.getId() 才有值(自增主键回填)
 
-        // ⑥.5 ★ 核销优惠券(P1-2)
+        // ⑥.5 核销优惠券
         //   放在插订单之后:核销要把 order_id 写进 mkt_coupon_user,能反查是哪笔订单用的券。
         //   核销失败 → 抛业务异常 → 整个事务回滚(订单、明细、清购物车全部撤销),
         //   不会出现"券扣了但订单没成"或"券没扣但订单成了"。
@@ -159,7 +159,7 @@ public class OrderCreateService {
             orderItemMapper.insert(item);
         }
 
-                // ⑧ ★ 下单不扣号源
+                // ⑧ 下单不扣号源
         //   理由:用户还没付款,占了号会让别人约不到,而超时关单还要把号还回去(容易漏)。
         //   号源在【约号】时才扣(AppointmentCreateService),那里有"扣减失败就回滚整单"的完整校验。
         // ⑨ 清购物车勾选项(事务内:订单失败则购物车保留,用户可重试)
@@ -172,7 +172,7 @@ public class OrderCreateService {
         return toVo(order);
     }
 
-    /** 优惠券抵扣金额(不可用直接抛业务异常)。★ 只做校验,真正核销在 consumeCoupon(P1-2) */
+    /** 优惠券抵扣金额(不可用直接抛业务异常)。只做校验,真正核销在 consumeCoupon */
     private BigDecimal calcDiscount(Long couponId, BigDecimal total) {
         if (couponId == null || couponId <= 0) {
             return BigDecimal.ZERO;
@@ -195,7 +195,7 @@ public class OrderCreateService {
     }
 
     /**
-     * 核销优惠券(P1-2)。
+     * 核销优惠券。
      *
      * 老问题:calcDiscount 只校验了"券存在 / 启用 / 满减类型 / 在有效期内 / 够门槛",
      *         完全没校验【这张券是不是这个用户的】、【这张券用过没有】,
@@ -210,7 +210,7 @@ public class OrderCreateService {
      *      领取受两个约束:per_limit(每人限领,默认 1) 和 mkt_coupon 的发行量(received < total)。
      *   ③ 补发之后再核销一次,仍然是 0 行 → 抛业务异常,整个下单事务回滚。
      *
-     * ★ 第②步的 INSERT 撞 uk_coupon_customer_seq(同一用户并发用同一张券)时不做重试:
+     * 第②步的 INSERT 撞 uk_coupon_customer_seq(同一用户并发用同一张券)时不做重试:
      *   让 DuplicateKeyException 冒到 GlobalExceptionHandler 变成"操作太快了,请稍后重试",
      *   订单和券一起回滚 —— 宁可让用户重试,也不能让一张券被用两次。
      */

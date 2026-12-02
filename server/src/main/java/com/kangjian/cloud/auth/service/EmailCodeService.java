@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
  *   email-code:code:{email}      验证码       TTL = kj.email-code.ttl-seconds
  *   email-code:attempts:{email}  错误次数     TTL 同验证码
  *   email-code:cooldown:{email}  发送限频     TTL = kj.email-code.cooldown-seconds
- *   email-code:verified:{email}  验证通行证   TTL = 10 分钟(验证码正确后发放,见 P1-17)
+ *   email-code:verified:{email}  验证通行证   TTL = 10 分钟(验证码正确后发放,
  *
  * 校验用 Lua 保证"取码-计数-比对-消费"原子,杜绝并发重放。
  * 邮件发给【用户自己填写的邮箱】。
@@ -93,7 +93,7 @@ public class EmailCodeService {
 
     /**
      * 验证通行证有效期。
-     * ★ P1-17:验证码是【一次性】的(校验成功即 DEL),如果随后查重失败(用户名被占),
+     * 验证码是【一次性】的(校验成功即 DEL),如果随后查重失败(用户名被占),
      *   用户改个用户名再交就会撞"请先获取验证码",被迫重新收邮件。
      *   所以验证通过后换发一张短期通行证,后续注册只要通行证在就跳过 verify。
      */
@@ -125,7 +125,7 @@ public class EmailCodeService {
 
             if (mailService.enabled()) {
                 mailService.sendCode(target, code).whenComplete((ok, ex) -> {
-                    // ★ 这个回调跑在 mail-* 线程里,不阻塞用户请求
+                    // 这个回调跑在 mail-* 线程里,不阻塞用户请求
                     if (!Boolean.TRUE.equals(ok)) {
                         // 发信失败:回滚限频和验证码,让用户能【立刻重发】
                         redis.delete(cooldownKey(target));
@@ -174,7 +174,7 @@ public class EmailCodeService {
 
 
 
-    /* ==================== 验证通行证(P1-17) ==================== */
+    /* ==================== 验证通行证 ==================== */
 
     /** 验证码校验通过后发放;10 分钟内同一邮箱再提交注册,不必重新收码 */
     public void grantVerified(String email) {
@@ -191,7 +191,7 @@ public class EmailCodeService {
         redis.delete(verifiedKey(normalize(email)));
     }
 
-    /** 日志脱敏:阈值与展示层统一走 MaskUtil(P1-11) */
+    /** 日志脱敏:阈值与展示层统一走 MaskUtil */
     private static String mask(String email) {
         return MaskUtil.maskEmail(email);
     }

@@ -12,5 +12,5 @@ export const rescheduleAppointment = (id, data) => request({ url: `/c/appointmen
 /** 到店签到(返回排队号) */
 export const checkinAppointment = (id) => request({ url: `/c/appointments/${id}/checkin`, method: 'POST' })
 
-/** 取消预约(★ 不是取消订单:预约作废+还号,订单回到已支付,可重约或退款) */
+/** 取消预约(不是取消订单:预约作废+还号,订单回到已支付,可重约或退款) */
 export const cancelAppointment = (id, reason) => request({ url: `/c/appointments/${id}/cancel`, method: 'POST', data: { reason } })

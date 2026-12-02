@@ -41,7 +41,7 @@ public class AuthService {
         String username = dto.getUsername().trim();
 
         // 先验证码:没码的人连"邮箱是否已注册"都探测不到
-        // ★ P1-17:验证码是一次性的(验完即删)。若随后因用户名被占而失败,
+        // 验证码是一次性的(验完即删)。若随后因用户名被占而失败,
         //   用户改个名字再交会撞"请先获取验证码",被迫重新收邮件。
         //   所以第一次验通过后换发 10 分钟通行证,同一邮箱重试注册时凭它跳过 verify。
         if (!emailCodeService.isVerified(email)) {

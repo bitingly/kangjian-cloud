@@ -54,7 +54,7 @@ public class PaymentService {
         }
         // ② 幂等:已支付直接返回"已完成"
         if (Integer.valueOf(1).equals(order.getPayStatus())) {
-            return PayResult.done(true);        // ★ 渠道已经不需要了,直接给结果
+            return PayResult.done(true);        // 渠道已经不需要了,直接给结果
         }
 
         // ③ 状态机
@@ -79,7 +79,7 @@ public class PaymentService {
         payment.setStatus(0);                           // 0 待支付
         paymentMapper.insert(payment);// 订单明细第一个套餐名
         // ⑤ 调用支付渠道
-        PaymentChannel channel = channels.get(properties.getChannel());   // ★ 按配置选,mock / alipay
+        PaymentChannel channel = channels.get(properties.getChannel());   // 按配置选,mock / alipay
         if (channel == null) {
             throw new BizException("支付渠道未配置");
         }
@@ -98,10 +98,10 @@ public class PaymentService {
      * 支付成功处理 —— 全项目【唯一】把订单改成"已支付"的地方。
      *
      *   它会被 3 个地方调用 —— ① Mock 渠道直接成功 ② return_url 主动查单成功 ③ 异步 notify
-     *   写三遍 = 迟早有一处漏改 ✗ 状态就脏了 ✗
+     *   写三遍 = 迟早有一处漏改  状态就脏了 
      *
      * 幂等:
-     *   支付宝会重复通知同一个结果 ✓ 重复入账 = 重复记账 ✗ 所以进来先看支付单状态
+     *   支付宝会重复通知同一个结果 ✓ 重复入账 = 重复记账  所以进来先看支付单状态
      *
      */
 
@@ -117,12 +117,12 @@ public class PaymentService {
     /**
      * 支付完成后确认结果(return_url / notify 都调它)。
      *
-     * ★ 核心原则:【不信浏览器带回来的参数】✗
-     *   return_url 上的 trade_status=TRADE_SUCCESS 是可以手打的 ✗
+     * 核心原则:【不信浏览器带回来的参数】
+     *   return_url 上的 trade_status=TRADE_SUCCESS 是可以手打的 
      *   所以这里必须【主动查单】,以支付宝服务端的答复为准 ✓
      *
      * @param declaredAmount 支付宝回调里给的 total_amount(notify 才有;return_url 传 null)。
-     *                       ★ 它只做【交叉核对】:真正拿去和应付金额比的是主动查单查回来的
+     *                       它只做【交叉核对】:真正拿去和应付金额比的是主动查单查回来的
      *                       "渠道实收金额"。传 null = 回调没给金额,跳过这一层。
      * 返回 true = 已支付(会顺带入账)
      */
@@ -146,7 +146,7 @@ public class PaymentService {
             return true;
         }
 
-        // ★ 用【这笔支付单当初用的渠道】,不是当前全局配置 kj.pay.channel:
+        // 用【这笔支付单当初用的渠道】,不是当前全局配置 kj.pay.channel:
         //   配置从 alipay 改成 mock 之后,老订单回来回调会拿到 MockPaymentChannel
         //   → queryPaid() 永远 false → 订单永远确认不了支付
         PaymentChannel channel = resolveChannel(payment.getChannel());
@@ -155,14 +155,14 @@ public class PaymentService {
             return false;
         }
 
-        // ★ 主动查单
+        // 主动查单
         boolean paid = channel.queryPaid(payNo);
         if (!paid) {
             log.warn("[支付] 查单未支付 payNo={}", payNo);
             return false;
         }
 
-        // ★ 渠道实收金额(P1-19):查单成功且已支付才拿得到;拿不到(null)= 跳过这一层比对
+        // 渠道实收金额:查单成功且已支付才拿得到;拿不到(null)= 跳过这一层比对
         BigDecimal paidAmount = channel.queryPaidAmount(payNo);
 
         // 回调声明的金额 vs 渠道查回来的实收金额:两边都有值就必须相等(防篡改 / 防串单)
@@ -176,12 +176,12 @@ public class PaymentService {
         String tradeNo = StringUtils.hasText(tradeNoFromParam)
                 ? tradeNoFromParam
                 : "QUERY" + System.currentTimeMillis();
-        // ★ 实收金额一路传到 markPaid,由它做"实收 vs 应付"的最后一道比对
+        // 实收金额一路传到 markPaid,由它做"实收 vs 应付"的最后一道比对
         markPaid(payNo, tradeNo, paidAmount);
         return true;
     }
     /**
-     * 按【支付单上记录的渠道】取渠道实现(P0-4)。
+     * 按【支付单上记录的渠道】取渠道实现。
      * 支付单 channel 存的是大写(ALIPAY / MOCK),而 Spring 的 bean 名是小写(alipay / mock)。
      * 只有老数据 channel 为空时才退回当前配置,避免历史数据直接查不到渠道。
      */
@@ -201,7 +201,7 @@ public class PaymentService {
     }
 
     /**
-     * 支付成功处理(P1-19:入账前必须校验金额)。
+     * 支付成功处理(入账前必须校验金额)。
      *
      * 老问题:这里只要走到就无条件把支付单置成功、订单置已支付,
      *         没有任何地方比对过"渠道实收金额"和"订单应付金额",
@@ -226,13 +226,13 @@ public class PaymentService {
             throw new BizException("支付单不存在");
         }
 
-        // ② ★ 幂等:已经是成功状态就直接返回,不重复入账
+        // ② 幂等:已经是成功状态就直接返回,不重复入账
         if (Integer.valueOf(1).equals(payment.getStatus())) {
             log.info("[支付] 重复入账请求,已忽略 payNo={}", payNo);
             return;
         }
 
-        // ③ ★ 金额校验(P1-19):该收多少,记录里必须是多少
+        // ③ 金额校验:该收多少,记录里必须是多少
         BigDecimal expect = payment.getAmount();
         if (expect == null || expect.signum() < 0) {
             log.error("[支付] 支付单金额非法,拒绝入账 payNo={} amount={}", payNo, expect);

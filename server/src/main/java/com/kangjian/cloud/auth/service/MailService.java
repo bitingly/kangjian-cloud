@@ -19,7 +19,7 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * 邮件发送服务(异步)。
- * ★ 发送成功/失败都会在 Redis 里累加当日计数,便于监控。
+ * 发送成功/失败都会在 Redis 里累加当日计数,便于监控。
  */
 @Slf4j
 @Service
@@ -78,7 +78,7 @@ public class MailService {
         }
     }
 
-    /** 日志脱敏:统一走 MaskUtil(P1-11,本类原来也有一份 at<=2 的私有实现) */
+    /** 日志脱敏:统一走 MaskUtil(本类原来也有一份 at<=2 的私有实现) */
     private static String mask(String email) {
         return MaskUtil.maskEmail(email);
     }

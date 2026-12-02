@@ -7,9 +7,9 @@ import org.springframework.stereotype.Component;
 /**
  * 支付配置(kj.pay.*)。
  *
- * ★ yml 里写 gateway-url,这里字段叫 gatewayUrl —— Spring 自动把 kebab-case 映射成 camelCase
+ * yml 里写 gateway-url,这里字段叫 gatewayUrl —— Spring 自动把 kebab-case 映射成 camelCase
  *   (这叫 relaxed binding,不用写 @Value)
- * ★ 嵌套类必须 new 初始化,否则启动时 NPE
+ * 嵌套类必须 new 初始化,否则启动时 NPE
  */
 @Data
 @Component
@@ -31,11 +31,11 @@ public class PayProperties {
     /**
      * 支付宝配置。
      *
-     * ★ 这里【不能】用 @Value:这个嵌套类不是 Spring Bean,
+     * 这里【不能】用 @Value:这个嵌套类不是 Spring Bean,
      *   @Value("${gateway-url:...}") 这类注解永远不会生效(连占位符都不会被解析)。
      *   真实值全靠外层 @ConfigurationProperties(prefix = "kj.pay") 的 relaxed binding
      *   从 kj.pay.alipay.* 绑定过来。
-     * ★ 所以"键缺失时的默认值"只能写成字段初始化,下面每个默认值都对应原来 @Value 里的 `:xxx`。
+     * 所以"键缺失时的默认值"只能写成字段初始化,下面每个默认值都对应原来 @Value 里的 `:xxx`。
      */
     @Data
     public static class Alipay {
