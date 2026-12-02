@@ -1,0 +1,128 @@
+# 公共配置(进 Git)—— 不能出现生产密钥
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  tomcat:
+    uri-encoding: UTF-8
+
+spring:
+  application:
+    name: kangjian-cloud-server
+  config:
+    # ★ 本地私有配置(放密钥用);文件不存在也不报错
+    import: optional:classpath:application-local.yml
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  main:
+    banner-mode: off
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:mysql://localhost:3306/kangjian_cloud?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:1234}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN:5}
+      connection-timeout: 5000
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    encoding: UTF-8
+    validate-on-migrate: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: 3000ms
+
+  mail:
+    host: ${SMTP_HOST:smtp.qq.com}
+    port: ${SMTP_PORT:465}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASS:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          ssl:
+            enable: true
+          auth: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  mapper-locations: classpath:/mapper/*.xml
+  type-aliases-package: com.kangjian.cloud.**.entity
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
+kj:
+  jwt:
+    # ★ 签名密钥【不进仓库】:在 application-local.yml 里配 kj.jwt.secret,
+    #   或设置环境变量 JWT_SECRET(模板见 application-local.yml.example)
+    expire-hours: ${JWT_EXPIRE_HOURS:24}
+  sms:
+    ttl-seconds: 300
+    cooldown-seconds: 60
+    max-attempts: 5
+    return-mock-code: ${SMS_RETURN_MOCK_CODE:false}
+  login:
+    max-fail: 5
+    lock-minutes: 10
+    ip-max-per-minute: 20
+  # ---------- 支付 ----------
+  pay:
+    # 当前渠道:mock(本地联调,不需要任何密钥) | alipay(支付宝沙箱)
+    # ★ 默认 mock:干净 clone 下来没配密钥也能点支付(mock 直接按成功处理);
+    #   要用真实支付宝,就在 application-local.yml 的 kj.pay 下写 channel: alipay(已配)
+    #   或设环境变量 PAY_CHANNEL=alipay
+    channel: ${PAY_CHANNEL:mock}
+    # 支付完成后跳回的前端页面
+    front-url: ${PAY_FRONT_URL:http://localhost:5173/orders}
+    # 支付单超时(分钟)
+    timeout-minutes: ${PAY_TIMEOUT_MINUTES:30}
+    alipay:
+      gateway-url: ${ALIPAY_GATEWAY:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
+      return-url: ${ALIPAY_RETURN_URL:http://127.0.0.1:8080/api/c/pay/alipay/return}
+      notify-url: ${ALIPAY_NOTIFY_URL:http://127.0.0.1:8080/api/c/pay/alipay/notify}
+      charset: UTF-8
+      sign-type: RSA2

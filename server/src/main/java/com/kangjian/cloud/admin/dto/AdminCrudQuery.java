@@ -1,0 +1,28 @@
+package com.kangjian.cloud.admin.dto;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
+/**
+ * 通用 CRUD 的列表查询参数 —— 前端 crud.js 传的就是这四个(query 参数)。
+ *
+ * <p>★ status 必须是 String:前端传的是【中文】(启用 / 停用 / 成功 / 失败 / 进行中 ...),
+ * 各 domain 自己翻译成库里的 tinyint。绑成 Integer 会直接 400。
+ * ★ page 从 1 开始,size 默认 10 —— 和 el-pagination 的 :page-sizes="[10,20,50]" 对齐。
+ */
+@Data
+@Schema(description = "通用列表查询参数")
+public class AdminCrudQuery {
+
+    @Schema(description = "页码,从 1 开始", example = "1")
+    private Integer page = 1;
+
+    @Schema(description = "每页条数", example = "10")
+    private Integer size = 10;
+
+    @Schema(description = "关键字(各 domain 匹配自己的可搜索列)")
+    private String keyword;
+
+    @Schema(description = "状态,中文,如 启用 / 停用", example = "启用")
+    private String status;
+}
