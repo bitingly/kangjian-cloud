@@ -8,14 +8,14 @@
           <div class="kj-card kj-mb">
             <div class="kj-card-head">
               <span>预约信息</span>
-              <!-- ★ 后端 AppointmentVO:status 是数字码(0待体检/1已完成/2已取消/3已改约),statusText 才是中文 -->
+              <!-- 后端 AppointmentVO:status 是数字码(0待体检/1已完成/2已取消/3已改约),statusText 才是中文 -->
               <el-tag :type="statusType(appt.statusText)" effect="light">{{ appt.statusText }}</el-tag>
             </div>
             <div class="kj-card-body">
               <el-descriptions :column="1" border>
                 <el-descriptions-item label="体检套餐">{{ appt.packageName }}</el-descriptions-item>
                 <el-descriptions-item label="体检人">{{ appt.memberName }}</el-descriptions-item>
-                <!-- ★ P1-6:实名制补上身份证(后端只返回脱敏值,110********1234) -->
+                <!-- 实名制补上身份证(后端只返回脱敏值,110********1234) -->
                 <el-descriptions-item label="身份证">{{ appt.memberIdCard || '—' }}</el-descriptions-item>
                 <el-descriptions-item label="门店">{{ appt.storeName }}</el-descriptions-item>
                 <el-descriptions-item label="预约时间">{{ appt.examDate }} {{ appt.timeSlot }}</el-descriptions-item>
@@ -114,7 +114,7 @@ async function load() {
 
 async function loadSlots() {
   if (!form.date || !appt.value?.packageId) return
-  // ★ 用这条预约自己的套餐和门店查号源(写死 packageId=1 会查到别人的时段)
+  // 用这条预约自己的套餐和门店查号源(写死 packageId=1 会查到别人的时段)
   slots.value = await listSchedules({
     packageId: appt.value.packageId,
     storeId: appt.value.storeId,
@@ -141,7 +141,7 @@ async function onCancel() {
     '取消这次预约?',
     { type: 'warning', confirmButtonText: '取消预约', cancelButtonText: '再想想' }
   )
-  // ★ 取消的是「预约」不是「订单」:订单回到"已支付待约号",用户可以重新约或去退款
+  // 取消的是「预约」不是「订单」:订单回到"已支付待约号",用户可以重新约或去退款
   await cancelAppointment(route.params.id, '用户取消预约')
   ElMessage.success('预约已取消,订单仍保留,可重新预约或申请退款')
   setTimeout(() => router.push('/appointments'), 800)

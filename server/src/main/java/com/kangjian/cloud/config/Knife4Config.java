@@ -10,7 +10,7 @@ public class Knife4Config {
 
     @Bean
     public OpenAPI kangjianOpenApi() {
-        // ★ 不填个人姓名/邮箱:接口文档是对外可见的,写个人信息等于跟着 /v3/api-docs 一起公开
+        // 不填个人姓名/邮箱:接口文档是对外可见的,写个人信息等于跟着 /v3/api-docs 一起公开
         return new OpenAPI()
                 .info(new Info()
                         .title("康检云 · 体检管理平台接口文档")

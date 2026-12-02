@@ -11,8 +11,8 @@ import java.time.LocalDateTime;
 /**
  * 订单明细(oms_order_item)。
  *
- * ★ 不继承 BaseEntity —— 这张表没有 deleted 列,继承会报 Unknown column 'deleted'
- * ★ package_name 和 sub_price 是【快照】:
+ * 不继承 BaseEntity —— 这张表没有 deleted 列,继承会报 Unknown column 'deleted'
+ * package_name 和 sub_price 是【快照】:
  *   下单那一刻的套餐名和单价,套餐日后改名/调价都不影响历史订单
  */
 @Data

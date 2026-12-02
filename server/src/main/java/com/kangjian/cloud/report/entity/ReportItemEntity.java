@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 /**
  * 报告明细(app_report_item)。
- * ★ group_name / item_name 是【快照】:检查项目以后改名/调参考范围,历史报告不能变
+ * group_name / item_name 是【快照】:检查项目以后改名/调参考范围,历史报告不能变
  */
 @Data
 @TableName("app_report_item")

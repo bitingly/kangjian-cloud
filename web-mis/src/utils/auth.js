@@ -16,7 +16,7 @@ export function setToken(token) {
 
 /**
  * 读取本地用户信息。
- * ★ 防御:localStorage 里可能是脏数据(比如字符串 "undefined" / "null"),
+ * 防御:localStorage 里可能是脏数据(比如字符串 "undefined" / "null"),
  *   直接 JSON.parse 会抛 SyntaxError,导致整个 pinia store 崩溃、页面白屏。
  */
 export function getUser() {
@@ -36,7 +36,7 @@ export function getUser() {
 }
 
 export function setUser(user) {
-  // ★ 防御:不要把 undefined/null 写成本地字符串 "undefined"
+  // 防御:不要把 undefined/null 写成本地字符串 "undefined"
   if (user === undefined || user === null) {
     localStorage.removeItem(USER_KEY)
     return

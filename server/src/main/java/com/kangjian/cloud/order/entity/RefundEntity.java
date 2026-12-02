@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 /**
  * 退款单(oms_refund)。
- * ★ 退款不是"把订单 pay_status 改成 2"就完事 —— 真实项目要有一条退款流水:
+ * 退款不是"把订单 pay_status 改成 2"就完事 —— 真实项目要有一条退款流水:
  *   金额、原因、审核人、退款时间、网关退款流水号(对账用)。
  */
 @Data

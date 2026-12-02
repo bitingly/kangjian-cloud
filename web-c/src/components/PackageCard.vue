@@ -51,7 +51,7 @@ async function onAdd() {
   if (adding.value) return
   adding.value = true
   try {
-    // ★ 只有真的加进去了才提示成功(失败时 request.js 已经弹过具体原因)
+    // 只有真的加进去了才提示成功(失败时 request.js 已经弹过具体原因)
     const ok = await cart.add(props.pkg.id)
     if (ok) ElMessage.success('已加入购物车')
   } finally {

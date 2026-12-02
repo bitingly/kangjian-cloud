@@ -9,7 +9,7 @@ import lombok.EqualsAndHashCode;
 
 /**
  * 菜单 / 按钮(sys_menu)。MIS「菜单管理」页用。
- * ★ 注意:表里的列叫 name,但前端列的 prop 是 menuName —— 由 MenuAdminHandler 做映射。
+ * 注意:表里的列叫 name,但前端列的 prop 是 menuName —— 由 MenuAdminHandler 做映射。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)

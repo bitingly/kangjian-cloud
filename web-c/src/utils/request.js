@@ -3,7 +3,7 @@
  * ------------------------------------------------------------
  * 后端统一返回 { code, msg, data },这里把外壳拆掉,业务代码直接拿 data
  * ------------------------------------------------------------
- * ★ silent: true 表示"失败也不弹 toast"
+ * silent: true 表示"失败也不弹 toast"
  *   用于【非关键数据】:号源摘要、优惠券等 —— 后端还没实现/出错时,
  *   页面只是少一块内容,不应该用红字打扰用户。
  *   401(登录过期)永远会提示,不受 silent 影响。
@@ -25,7 +25,7 @@ service.interceptors.request.use((config) => {
 })
 
 // 响应拦截:拆壳 + 统一报错
-// ★ 设计原则:
+// 设计原则:
 //   1) 业务失败【不 reject】,避免 Uncaught (in promise) / Vue mounted hook 报错;
 //   2) 失败时统一返回【空数组 []】:
 //        res.list      → undefined  → 页面里 `res.list || []` 正常
@@ -45,7 +45,7 @@ service.interceptors.response.use(
         setTimeout(() => (location.href = '/login'), 800)
         return []
       }
-      // ★ 5xx / 404 / silent 请求 → 只进控制台,不打扰用户
+      // 5xx / 404 / silent 请求 → 只进控制台,不打扰用户
       if (body.code >= 500 || body.code === 404 || silent) {
         console.error('[API]', body.code, body.msg, res.config?.url)
       } else {

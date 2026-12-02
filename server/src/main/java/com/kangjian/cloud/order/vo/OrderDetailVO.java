@@ -39,14 +39,14 @@ public class OrderDetailVO {
     @Schema(description = "门店名")
     private String storeName;
 
-    /** ★ 订单表不存日期/时段,值来自 app_appointment 里该订单最新一条未取消的预约单;没约号时为空 */
+    /** 订单表不存日期/时段,值来自 app_appointment 里该订单最新一条未取消的预约单;没约号时为空 */
     @Schema(description = "预约日期(yyyy-MM-dd,未约号时为空)")
     private String appointmentDate;
 
     @Schema(description = "预约时段(未约号时为空)")
     private String appointmentSlot;
 
-    /** ★ 前端用 order.amount 表示【应付】,商品合计 = amount + discount */
+    /** 前端用 order.amount 表示【应付】,商品合计 = amount + discount */
     @Schema(description = "应付金额", example = "997.00")
     private BigDecimal amount;
 

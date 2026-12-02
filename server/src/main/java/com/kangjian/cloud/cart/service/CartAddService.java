@@ -27,7 +27,7 @@ public class CartAddService {
      * 幂等由数据库保证：oms_cart 上有唯一索引 uk_cart_customer_pkg_store，
      * INSERT 撞索引时由 CartMapper.xml 里的 ON DUPLICATE KEY UPDATE 原子累加。
      *
-     * 为什么不在 Java 里"先查再改"：
+     * 不在 Java 里"先查再改"的原因：
      * 两个并发请求会读到同一个旧值，各自 +1 后写回，结果只加了一份（lost update）。
      * 原子累加交给 MySQL，Java 只负责插入前兜底参数、插入后回查真实结果。
      */
@@ -45,7 +45,7 @@ public class CartAddService {
         }
         
 
-        // ★ 体检是「人次」型业务:一个套餐 = 一个具体的人
+        // 体检是「人次」型业务:一个套餐 = 一个具体的人
         //   所以加购数量恒为 1,不允许累加(给家人买就下多单)
         final int delta = 1;
 
@@ -60,13 +60,13 @@ public class CartAddService {
                 .last("limit 1"));
         
 
-        // ★ 已经在购物车 → 直接提示用户,不再累加
+        // 已经在购物车 → 直接提示用户,不再累加
         if (exist != null) {
             throw new BizException("该套餐已在购物车中,直接去结算即可");
         }
 
 
-        // ★ 查询和插入必须用同一个值：store_id 为 NULL 时唯一索引不生效，
+        // 查询和插入必须用同一个值：store_id 为 NULL 时唯一索引不生效，
         //   而且查询条件若按 null 跳过，会命中多行或多门店记录。
 
 

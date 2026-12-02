@@ -35,7 +35,7 @@
         </el-table>
       </div>
 
-      <!-- ★ 总检结论:只做「检查项异常标记的统计」,前端不写任何医学判断 -->
+      <!-- 总检结论:只做「检查项异常标记的统计」,前端不写任何医学判断 -->
       <div class="kj-card">
         <div class="kj-card-head"><span>总检结论</span></div>
         <div class="kj-card-body">
@@ -69,7 +69,7 @@
         </div>
       </div>
     </template>
-    <!-- ★ 加载失败时 request.js 已弹红字,这里给个空态,不要留白屏 -->
+    <!-- 加载失败时 request.js 已弹红字,这里给个空态,不要留白屏 -->
     <el-empty v-else-if="!loading" description="报告不存在或加载失败" class="kj-empty" />
   </div>
 </template>
@@ -86,14 +86,14 @@ const route = useRoute()
 const loading = ref(false)
 const report = ref(null)
 
-// ★ 检查项来自后端:GET /c/reports/{id} 返回的 items
+// 检查项来自后端:GET /c/reports/{id} 返回的 items
 const items = ref([])
 
 /** 异常项(后端 ReportItemVO.abnormal) —— "总检结论"只由它统计出来,不再写死 */
 const abnormalItems = computed(() => items.value.filter((i) => Boolean(i.abnormal)))
 
 function onDownload() {
-  // 后端:GET /api/c/reports/{id}/download 返回 UTF-8 纯文本(.txt) —— 演示版导出(P1-9 统一口径)
+  // 后端:GET /api/c/reports/{id}/download 返回 UTF-8 纯文本(.txt) —— 演示版导出(统一口径)
   ElMessage.success(`开始下载:${report.value?.fileName || '体检报告'}`)
   window.open(`/api/c/reports/${route.params.id}/download`, '_blank')
 }
@@ -102,7 +102,7 @@ onMounted(async () => {
   loading.value = true
   try {
     const res = await getReport(route.params.id)
-    // ★ request.js 约定:业务失败返回 [],不能当成"一份空报告"渲染
+    // request.js 约定:业务失败返回 [],不能当成"一份空报告"渲染
     report.value = Array.isArray(res) ? null : res
     items.value = report.value?.items || []
   } finally {

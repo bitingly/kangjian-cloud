@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 
 /**
  * 订单明细(给前端展示)。
- * ★ 字段名要和前端对齐:数据库的 package_name/sub_price → 前端用 name/price
+ * 字段名要和前端对齐:数据库的 package_name/sub_price → 前端用 name/price
  */
 @Data
 @Builder

@@ -64,7 +64,7 @@ public class ScheduleService {
         for (ScheduleDateVo v : list) {
             int remaining = v.getRemaining() == null ? 0 : v.getRemaining();
             v.setRemaining(remaining);
-            v.setAvailable(remaining > 0);        // ★ 展示逻辑在 Java
+            v.setAvailable(remaining > 0);        // 展示逻辑在 Java
         }
         return list;
     }

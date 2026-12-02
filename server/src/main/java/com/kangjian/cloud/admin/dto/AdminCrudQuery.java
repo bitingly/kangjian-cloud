@@ -6,9 +6,9 @@ import lombok.Data;
 /**
  * 通用 CRUD 的列表查询参数 —— 前端 crud.js 传的就是这四个(query 参数)。
  *
- * <p>★ status 必须是 String:前端传的是【中文】(启用 / 停用 / 成功 / 失败 / 进行中 ...),
+ * <p>status 必须是 String:前端传的是【中文】(启用 / 停用 / 成功 / 失败 / 进行中 ...),
  * 各 domain 自己翻译成库里的 tinyint。绑成 Integer 会直接 400。
- * ★ page 从 1 开始,size 默认 10 —— 和 el-pagination 的 :page-sizes="[10,20,50]" 对齐。
+ * page 从 1 开始,size 默认 10 —— 和 el-pagination 的 :page-sizes="[10,20,50]" 对齐。
  */
 @Data
 @Schema(description = "通用列表查询参数")

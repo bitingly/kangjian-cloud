@@ -5,7 +5,7 @@ export const getCart = () => request({ url: '/c/cart' })
 
 /**
  * 加入购物车(POST /c/cart {packageId} 或 {packageId, quantity})
- * ★ quantity 不传时后端默认 1 —— 前端"加入购物车"只传 packageId 就够
+ * quantity 不传时后端默认 1 —— 前端"加入购物车"只传 packageId 就够
  */
 export const addToCart = (packageId, quantity) =>
   request({

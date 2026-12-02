@@ -23,7 +23,7 @@ public class CouponService {
      *
      * 条件:
      *   status = 1                券在启用
-     *   type   = 1                ★ 第一版只支持满减券;折扣券(type=2)前端还没有展示逻辑,
+     *   type   = 1                第一版只支持满减券;折扣券(type=2)前端还没有展示逻辑,
      *                             返回了会显示成 "满 800 减 0" -> 先过滤掉
      *   start_time <= now <= end_time   在有效期内
      *   received < total          还没领完

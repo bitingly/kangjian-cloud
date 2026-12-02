@@ -9,7 +9,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 /**
  * 号源(pms_schedule)。
- * ★ DB 里有一列 version(INT NOT NULL DEFAULT 0),但项目里没有任何地方给它 +1 做比较、
+ * DB 里有一列 version(INT NOT NULL DEFAULT 0),但项目里没有任何地方给它 +1 做比较、
  *   也没有 @Version:并发安全靠 ScheduleMapper.book() 里那条
  *   "UPDATE ... SET booked = booked + n WHERE booked + n <= capacity" 的条件更新,
  *   不是乐观锁。所以这里【不映射 version】,免得日后误以为这套号源开了乐观锁。

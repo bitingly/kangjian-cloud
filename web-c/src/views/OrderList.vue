@@ -77,7 +77,7 @@
         <el-form-item label="体检人">
           <el-input v-model="dlg.memberName" placeholder="体检人真实姓名" maxlength="50" />
         </el-form-item>
-        <!-- ★ 实名制:到店要用身份证核对"来的人就是预约的人"。只做非空校验,不校验 18 位/校验位 -->
+        <!-- 实名制:到店要用身份证核对"来的人就是预约的人"。只做非空校验,不校验 18 位/校验位 -->
         <el-form-item label="身份证">
           <el-input v-model="dlg.idCard" placeholder="体检人身份证号(到店核验用)" maxlength="32" />
         </el-form-item>
@@ -147,7 +147,7 @@ function onAppoint(row) {
 
 async function loadSlots() {
   if (!dlg.date) return
-  // ★ 用【这笔订单自己的】套餐和门店查号源
+  // 用【这笔订单自己的】套餐和门店查号源
   //   写死 packageId=1 的后果:买的是套餐 B 也去查套餐 A 的号源 → 约号时后端查不到 → 报"该日期时段不可预约"
   const pkg = dlg.order?.packageList?.[0]
   if (!pkg?.packageId) {
@@ -166,7 +166,7 @@ async function doAppoint() {
   if (!dlg.slot) return ElMessage.warning('请选择时段')
   dlg.loading = true
   try {
-    // ★ 实名制:姓名/身份证/手机号必须填,否则到店无法核验身份
+    // 实名制:姓名/身份证/手机号必须填,否则到店无法核验身份
     if (!dlg.memberName?.trim()) return ElMessage.warning('请填写体检人姓名')
     if (!dlg.idCard?.trim()) return ElMessage.warning('请填写体检人身份证号')
     if (!/^1[3-9]\d{9}$/.test(dlg.phone?.trim() || '')) return ElMessage.warning('手机号格式不正确')
@@ -200,7 +200,7 @@ async function onCancelOrder(row) {
     return
   }
   const res = await cancelOrder(row.orderNo, '用户主动取消')
-  // ★ request.js 约定:业务失败不 reject,而是返回 [] —— 失败不能提示"已取消"
+  // request.js 约定:业务失败不 reject,而是返回 [] —— 失败不能提示"已取消"
   //   (后端成功时 R<Void> 的 data 是 null,失败才是 [])
   if (Array.isArray(res)) {
     ElMessage.error('取消失败,订单状态未变更,请刷新后重试')

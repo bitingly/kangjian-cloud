@@ -42,7 +42,7 @@ const list = ref([])
 
 function onDownload(row) {
   // 后端:GET /api/c/reports/{id}/download 返回 UTF-8 纯文本(.txt)报告 —— 演示版导出
-  // ★ 文案必须和后端一致:不是 PDF,也不是 docx(P1-9)
+  // 文案必须和后端一致:不是 PDF,也不是 docx
   ElMessage.success(`开始下载:${row.fileName}`)
   window.open(`/api/c/reports/${row.id}/download`, '_blank')
 }

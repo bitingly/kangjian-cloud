@@ -29,7 +29,7 @@
           </el-table-column>
           <el-table-column label="数量" width="150">
             <template #default="{ row }">
-              <!-- ★ 数量必须读后端的 row.quantity,不能写死"1 份":小计用的是 price * quantity,写死会出现"1 份 / ¥598" -->
+              <!-- 数量必须读后端的 row.quantity,不能写死"1 份":小计用的是 price * quantity,写死会出现"1 份 / ¥598" -->
               <span class="kj-muted">{{ row.quantity }} 份</span>
             </template>
           </el-table-column>

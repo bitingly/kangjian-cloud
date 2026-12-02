@@ -5,7 +5,7 @@ import lombok.Data;
 import lombok.Getter;
 
 /**
- * 统一返回体。★ 字段名必须是 code / msg / data —— 前端就是这么拆壳的。
+ * 统一返回体。字段名必须是 code / msg / data —— 前端就是这么拆壳的。
  */
 @Data
 @Schema(description = "统一返回体")

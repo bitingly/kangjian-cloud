@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * 支付超时关单。
  *
- * 为什么需要它:
+ * 需要它的原因：
  *   下单时给了 30 分钟支付窗口(expire_time),但用户可能付完就关页面、或者干脆忘了付。
  *   这类订单如果不处理,会一直停在"待支付",用户以后还能付,但价格/库存可能已经变了。
  *
@@ -55,7 +55,7 @@ public class OrderTimeoutService {
             update.setStatus(4);                        // 已取消
             update.setCancelReason("支付超时,系统自动关闭");
 
-            // ★ 条件里再带一次 status/pay_status:防并发下把刚支付成功的单关掉
+            // 条件里再带一次 status/pay_status:防并发下把刚支付成功的单关掉
             int rows = orderMapper.update(update, new LambdaUpdateWrapper<OrderEntity>()
                     .eq(OrderEntity::getId, order.getId())
                     .eq(OrderEntity::getStatus, 0)

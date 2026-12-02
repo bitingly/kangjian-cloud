@@ -21,7 +21,7 @@ import java.util.Map;
  * <p>used 直接取表里的 received(已领数量),不用再数 mkt_coupon_user:
  * V1 的 mkt_coupon 本来就有 received 列,而且领券时是原子 +1 的,比 count 更准也更快。
  *
- * <p>★ 前端没暴露 discount(折扣率)和 perLimit,所以这里是"只写白名单":
+ * <p>前端没暴露 discount(折扣率)和 perLimit,所以这里是"只写白名单":
  * 修改时先读库再只覆盖表单字段,discount = 0.90 这类值不会被 null 掉。
  */
 @Component

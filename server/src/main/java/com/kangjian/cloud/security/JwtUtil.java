@@ -14,7 +14,7 @@ import java.util.Date;
 
 /**
  * JWT 工具:签发 / 解析。
- * ★ 密钥从配置读,绝不能硬编码在代码里(要能换、不能进 Git)
+ * 密钥从配置读,绝不能硬编码在代码里(要能换、不能进 Git)
  */
 @Slf4j
 @Component
@@ -28,7 +28,7 @@ public class JwtUtil {
 
     /**
      * 启动自检。
-     * ★ 密钥【不进 Git】:由 application-local.yml 提供,或环境变量 JWT_SECRET 覆盖。
+     * 密钥【不进 Git】:由 application-local.yml 提供,或环境变量 JWT_SECRET 覆盖。
      *   没配就直接启动失败,给一句能照着做的话,而不是等到第一次登录 Token 生成时才炸。
      */
     @PostConstruct
@@ -77,7 +77,7 @@ public class JwtUtil {
     public Claims parse(String token) {
         try {
             return Jwts.parser()
-                    .verifyWith(key())             // ★ 验签:签名不对直接抛异常
+                    .verifyWith(key())             // 验签:签名不对直接抛异常
                     .build()
                     .parseSignedClaims(token)      // 解析
                     .getPayload();

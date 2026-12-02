@@ -12,9 +12,9 @@ import java.util.List;
 
 /**
  * 我的订单(列表项)。
- * ★ status 给【中文】—— 前端是拿 row.status === '待支付' 判断的
- * ★ statusCode 给数字,方便以后做筛选/统计
- * ★ packageList 前端列表里要显示"套餐(×数量)"这一列
+ * status 给【中文】—— 前端是拿 row.status === '待支付' 判断的
+ * statusCode 给数字,方便以后做筛选/统计
+ * packageList 前端列表里要显示"套餐(×数量)"这一列
  */
 @Data
 @Builder

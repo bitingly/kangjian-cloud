@@ -35,9 +35,9 @@ import java.util.Locale;
  *   2 已预约   → 先退钱(若已支付),再取消预约(还号)
  * 不允许:3 已完成 / 4 已取消 / 5 退款中
  *
- * ★ 还号用条件更新 booked >= count,不会把号源减成负数
+ * 还号用条件更新 booked >= count,不会把号源减成负数
  *
- * ★★ 事务边界(P0-9)—— 这个类里【没有】@Transactional,边界全部显式画出来:
+ * 事务边界—— 这个类里【没有】@Transactional,边界全部显式画出来:
  *
  *   ┌ 事务 A(RefundTask prepare):校验订单 + 落一条 status=0(处理中)的退款单
  *   │    · 这里【只写库,不调渠道】;提交之后哪怕后面全崩,也留下了"该退多少钱"的记录
@@ -46,8 +46,8 @@ import java.util.Locale;
  *   │      → 订单保持【已支付】,抛业务异常,用户可重试
  *   └ 事务 B(finishRefunded):退款单置 3 已退款 + 订单置已取消/已退款 + 取消预约还号
  *
- *   为什么不能一个 @Transactional 包到底:渠道退款成功后,insert/update 一旦抛异常,
- *   回滚会把退款单一起抹掉 → 钱退了、系统里查无此事(P0-9 原文场景)。
+ *   不能一个 @Transactional 包到底的原因：渠道退款成功后,insert/update 一旦抛异常,
+ *   回滚会把退款单一起抹掉 → 钱退了、系统里查无此事(原文场景)。
  */
 @Slf4j
 @Service
@@ -66,7 +66,7 @@ public class OrderCancelService {
 
     /**
      * 取消订单(对外入口)。
-     * ★ 方法本身不开事务:远程退款夹在两个本地事务中间,必须由我们自己控边界。
+     * 方法本身不开事务:远程退款夹在两个本地事务中间,必须由我们自己控边界。
      */
     public void cancel(String orderNo, String reason) {
         Long customerId = UserContext.getUserId();
@@ -83,7 +83,7 @@ public class OrderCancelService {
         if (result == null || !result.isSuccess()) {
             String msg = result == null || !StringUtils.hasText(result.getFailReason())
                     ? "渠道未受理" : result.getFailReason();
-            // ★ 订单没有被改过,仍然是已支付 → 用户重试即可(退款单号不变,渠道侧幂等)
+            // 订单没有被改过,仍然是已支付 → 用户重试即可(退款单号不变,渠道侧幂等)
             log.warn("[订单] 退款失败,订单保持已支付 orderNo={} 原因={}", orderNo, msg);
             throw new BizException("退款失败:" + msg + ",订单仍为已支付,请稍后重试");
         }
@@ -99,7 +99,7 @@ public class OrderCancelService {
      * @return 需要退款的任务;返回 null 表示这条订单不需要退款(未支付),且已经取消完毕
      */
     private RefundTask prepare(String orderNo, Long customerId, String reason) {
-        // ★ for update:同一订单的并发取消串行化,避免两个请求各建一条退款单 → 退两次钱
+        // for update:同一订单的并发取消串行化,避免两个请求各建一条退款单 → 退两次钱
         OrderEntity order = orderMapper.selectOne(new LambdaQueryWrapper<OrderEntity>()
                 .eq(OrderEntity::getOrderNo, orderNo)
                 .eq(OrderEntity::getCustomerId, customerId)
@@ -122,7 +122,7 @@ public class OrderCancelService {
         // 已预约 → 记下预约,等钱退回来再一起取消(见 finishRefunded)
         AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, order.getId())
-                // ★ 已改约(3)的预约也要一起取消并还号,否则取消订单后用户还留着一次体检预约
+                // 已改约(3)的预约也要一起取消并还号,否则取消订单后用户还留着一次体检预约
                 .in(AppointmentEntity::getStatus, 0, 3)
                 .last("limit 1"));
 
@@ -132,12 +132,12 @@ public class OrderCancelService {
                     appt == null ? null : appt.getScheduleId());
 
             OrderEntity update = new OrderEntity();
-            update.setId(order.getId());                // ★ 必须设置,否则 WHERE id = null 会更新 0 行
+            update.setId(order.getId());                // 必须设置,否则 WHERE id = null 会更新 0 行
             update.setStatus(4);                        // 4 已取消
             update.setCancelReason(cancelReason);
             orderMapper.updateById(update);
 
-            // ★ 取消成功 → 把本单核销掉的优惠券还回去(和上面同一事务,券不会白丢)
+            // 取消成功 → 把本单核销掉的优惠券还回去(和上面同一事务,券不会白丢)
             returnCoupon(order.getId());
 
             log.info("[订单] 取消成功(未支付,无需退款) orderNo={} 原状态={}", orderNo, order.getStatus());
@@ -167,7 +167,7 @@ public class OrderCancelService {
                     orderNo, refund.getRefundNo(), refund.getAmount());
         } else {
             // 上次退款失败(2)留下的记录:复用同一个退款号重试
-            // ★ refundNo = 渠道侧的 out_request_no(幂等键),重试不会重复退钱
+            // refundNo = 渠道侧的 out_request_no(幂等键),重试不会重复退钱
             //   (audit_remark 里上一次的失败原因先留着,真失败了会被覆盖,成了就无所谓)
             RefundEntity retry = new RefundEntity();
             retry.setId(refund.getId());
@@ -212,7 +212,7 @@ public class OrderCancelService {
         orderUpdate.setCancelReason(task.getReason());
         orderMapper.updateById(orderUpdate);
 
-        // ★ 退款成功 → 把本单核销掉的优惠券还回去(仍在事务 B 里,和订单状态一起提交)
+        // 退款成功 → 把本单核销掉的优惠券还回去(仍在事务 B 里,和订单状态一起提交)
         returnCoupon(task.getOrderId());
 
         log.info("[订单] 退款完成并取消订单 orderNo={} refundNo={} 金额={} 渠道流水={}",
@@ -239,11 +239,11 @@ public class OrderCancelService {
     /**
      * 还券:把【这笔订单】核销掉的 mkt_coupon_user 改回未用(status 0未用 / order_id / used_time 清空)。
      *
-     * ★★ 必须由【已有本地事务】的调用方调用,自己不开事务:
+     * 必须由【已有本地事务】的调用方调用,自己不开事务:
      *      未支付取消 → 走事务 A(prepare),和"订单置已取消"一起提交;
      *      退款成功   → 走事务 B(finishRefunded),和"退款单置已退款 + 订单置已取消"一起提交。
      *   这里只做一条条件 UPDATE,不新开事务、不调渠道,退款流程结构一行没动。
-     * ★ 幂等:WHERE 带 status=1,重复取消/重试第二次命中 0 行,不会把券还两次。
+     * 幂等:WHERE 带 status=1,重复取消/重试第二次命中 0 行,不会把券还两次。
      */
     private void returnCoupon(Long orderId) {
         if (orderId == null) {
@@ -258,9 +258,9 @@ public class OrderCancelService {
     /**
      * 取该订单【成功那笔】支付单。
      *
-     * ★ 一次查询同时拿到两样退款必需的东西:
+     * 一次查询同时拿到两样退款必需的东西:
      *     payNo   —— 支付宝的 out_trade_no(必须用支付单号,不是订单号)
-     *     channel —— 当初付款的渠道(P0-3:不能用全局配置 kj.pay.channel)
+     *     channel —— 当初付款的渠道(不能用全局配置 kj.pay.channel)
      */
     private PaymentEntity originalPayment(Long orderId) {
         PaymentEntity payment = paymentMapper.selectOne(

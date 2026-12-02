@@ -8,8 +8,8 @@ import lombok.Data;
 
 /**
  * 修改个人资料(只允许改这三样)。
- * ★ 手机号/身份证/邮箱不允许自己改:要走验证码的变更流程,否则谁都能改掉别人的
- * ★ 性别语义【以库为准】:V1__init.sql 的 cus_customer.gender TINYINT '0未知 1男 2女'
+ * 手机号/身份证/邮箱不允许自己改:要走验证码的变更流程,否则谁都能改掉别人的
+ * 性别语义【以库为准】:V1__init.sql 的 cus_customer.gender TINYINT '0未知 1男 2女'
  */
 @Data
 @Schema(description = "修改个人资料")

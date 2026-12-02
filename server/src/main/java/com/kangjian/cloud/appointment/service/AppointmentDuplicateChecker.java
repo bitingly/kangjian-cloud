@@ -14,10 +14,10 @@ import java.util.List;
 /**
  * "同一体检人、同一天、同一家门店不能有两张有效预约" —— 约号和改约共用的业务规则。
  *
- * ★ 为什么抽出来:改约原来完全没校验(见 P1-7),把 B 从高新店改到中心店,
+ * 抽出来的原因：改约原来完全没校验(把 B 从高新店改到中心店,
  *   就会出现张三同一天在中心店有两张有效预约 —— 两条号被同一个人占着。
  *
- * ★ 哪些状态算"有效":
+ * 哪些状态算"有效":
  *     0 待体检 / 1 已完成 / 3 已改约 —— 都还占着那天的号,所以都算;
  *     2 已取消 不算(取消了号源已经还回去了)。
  *   特别注意 3:改约后本单状态就是 3,如果不算 3,
@@ -35,14 +35,14 @@ public class AppointmentDuplicateChecker {
     /**
      * 校验"同一体检人同一天同一门店"是否已有有效预约,有则抛业务异常。
      *
-     * ★★ 已知局限(P1-7,这里只写清楚取舍,不做功能改动):
+     * 已知局限(这里只写清楚取舍,不做功能改动):
      *
      *   1) 【查重与插入之间存在并发窗口】
      *      本方法只做 SELECT 查重,真正的 INSERT 在调用方(AppointmentCreateService / 改约)之后才执行,
      *      两者之间没有任何锁。两个请求几乎同时进来时,可能【都查不到重复】→ 都插成功 →
      *      同一个体检人当天同一家门店出现两张有效预约。这不是"忘了加锁",而是下面第 2 条的必然结果。
      *
-     *   2) 【为什么不用库级唯一索引把它堵死】
+     *   2) 【不用库级唯一索引的原因】
      *      唯一索引只能建在真实列上,即"姓名 + 手机 + 日期 + 门店"(或其中一部分)。
      *      但"同名 / 同手机号"绝不等于"同一个人":一个手机号给全家人(老人、小孩)约号、
      *      代人预约都是正常业务。真建了唯一索引,这些【正常的家庭成员/代人预约】会被直接拒掉(误杀),
@@ -68,7 +68,7 @@ public class AppointmentDuplicateChecker {
                 .eq(AppointmentEntity::getExamDate, examDate)
                 .eq(AppointmentEntity::getMemberName, memberName.trim())
                 .in(AppointmentEntity::getStatus, ACTIVE_STATUS);
-        // ★ 手机号是老的核验字段,历史数据可能为空:为空就不作为条件,免得 `phone = null` 恒不命中
+        // 手机号是老的核验字段,历史数据可能为空:为空就不作为条件,免得 `phone = null` 恒不命中
         if (StringUtils.hasText(memberPhone)) {
             wrapper.eq(AppointmentEntity::getMemberPhone, memberPhone.trim());
         }

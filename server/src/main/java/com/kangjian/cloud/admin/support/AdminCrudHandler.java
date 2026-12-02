@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * 一个管理域(domain)的通用 CRUD 处理器 —— 模板方法模式。
  *
- * <p>设计要点(为什么不是一个"反射自动映射"的万能 Controller):
+ * <p>设计要点(不采用反射自动映射的通用 Controller 的原因):
  * <ol>
  *   <li>前端列的 prop 和数据库列名【经常不一致】(menu.name → menuName、sys_user.real_name →
  *       realName、oper_log.request_uri → url、cus_customer.id_card_mask → idCard ...),
@@ -39,7 +39,7 @@ import java.util.Map;
  * <p>公共动作(分页 / 详情 / 新增 / 修改 / 删除、关键字拼条件、参数类型转换、逻辑删除)只写一遍,
  * 放在本类里;子类只描述"差异"。
  *
- * <p>★ 行数据用 LinkedHashMap 输出而不是 13 个 VO 类:这里的 Map key 就是前端列的 prop,
+ * <p>行数据用 LinkedHashMap 输出而不是 13 个 VO 类:这里的 Map key 就是前端列的 prop,
  * 和 {@link #toVO} 一一对应,反而不会有"实体加了字段但 VO 忘了加"的漂移。
  *
  * @param <E> 实体类型(MP 的 BaseMapper 泛型决定表名)

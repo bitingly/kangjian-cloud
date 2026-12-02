@@ -26,12 +26,12 @@ import java.util.Objects;
  * domain = user → sys_user(员工账号)。
  * 前端列:id / username / realName / deptName / roleNames / phone / status / lastLoginTime
  *
- * <p>★ 关联字段:
+ * <p>关联字段:
  * <ul>
  *   <li>deptName:按名字找 sys_dept(找不到就 400 提示先建部门,不悄悄丢掉用户输入);</li>
  *   <li>roleNames:逗号分隔的角色名,写入时先删后插 sys_user_role(事务里)。</li>
  * </ul>
- * ★ 密码:前端表单没有密码字段。新增时给默认密码 123456(BCrypt 存),修改时不动密码。
+ * 密码:前端表单没有密码字段。新增时给默认密码 123456(BCrypt 存),修改时不动密码。
  */
 @Component
 @RequiredArgsConstructor

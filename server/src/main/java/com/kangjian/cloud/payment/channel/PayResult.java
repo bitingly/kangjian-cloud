@@ -10,13 +10,13 @@ import lombok.Getter;
  *   REDIRECT  跳转支付页         → 一个 URL
  *   DONE      渠道已直接判定结果 → 成功 / 失败(如 MOCK)
  */
-@Getter                                    // ★ 生成 getType()/getFormHtml()/getPayUrl()/getSuccess()
+@Getter                                    // 生成 getType()/getFormHtml()/getPayUrl()/getSuccess()
 public class PayResult {
 
     /** 返回形态。public:别的包(Service)可能要用到 */
     public enum Type { FORM, REDIRECT, DONE }
 
-    // ★ 四个字段:创建后不可修改 -> final
+    // 四个字段:创建后不可修改 -> final
     private final Type type;
 
     /** type=FORM 时有值;其它形态为 null */
@@ -27,12 +27,12 @@ public class PayResult {
 
     /**
      * type=DONE 时有值(true/false);其它形态为 null(表示"不适用")
-     * ★ 用包装类型 Boolean:因为要能表达"没有值"
+     * 用包装类型 Boolean:因为要能表达"没有值"
      *   基础类型 boolean 只能 true/false,null 会被转成 false -> 语义错
      */
     private final Boolean success;
 
-    /** ★ private:外部不能 new,只能走下面的静态工厂方法,保证不会造出非法状态 */
+    /** private:外部不能 new,只能走下面的静态工厂方法,保证不会造出非法状态 */
     private PayResult(Type type, String formHtml, String payUrl, Boolean success) {
         this.type = type;
         this.formHtml = formHtml;

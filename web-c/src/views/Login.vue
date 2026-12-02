@@ -45,7 +45,7 @@
                 </el-button>
               </div>
             </el-form-item>
-            <!-- ★ 验证码已发送后的提醒(邮件是异步发的,失败时用户看不到报错,靠这句兜底) -->
+            <!-- 验证码已发送后的提醒(邮件是异步发的,失败时用户看不到报错,靠这句兜底) -->
             <p v-if="retryHint" class="hint">{{ retryHint }}</p>
             <el-form-item label="密码">
               <el-input v-model="regForm.password" type="password" size="large"
@@ -121,7 +121,7 @@ async function onSendCode() {
 
   retryHint.value = ''
   const data = await sendCode(email)
-  // ★ request.js 约定:业务失败不 reject,而是返回 [] —— 失败后绝不能提示"已发送"
+  // request.js 约定:业务失败不 reject,而是返回 [] —— 失败后绝不能提示"已发送"
   //   4xx 时 request.js 已经弹过红字;5xx / 网络异常它只进控制台,所以这里补一句,别让用户干等
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     ElMessage.error('验证码发送失败,请稍后重试')
@@ -134,7 +134,7 @@ async function onSendCode() {
   } else {
     ElMessage.success(data.tip || '验证码已发送到邮箱,请查收')
   }
-  // ★ 显示后端给的"未收到怎么办"提示
+  // 显示后端给的"未收到怎么办"提示
   retryHint.value = data.retryHint || ''
   counting.value = 60
   const t = setInterval(() => {
@@ -218,7 +218,7 @@ async function onRegister() {
 .code-row .el-input {
   flex: 1;
 }
-/* ★ 验证码提醒:橙色小字,紧跟验证码输入行 */
+/* 验证码提醒:橙色小字,紧跟验证码输入行 */
 .hint {
   margin: -8px 0 14px;
   padding-left: 2px;

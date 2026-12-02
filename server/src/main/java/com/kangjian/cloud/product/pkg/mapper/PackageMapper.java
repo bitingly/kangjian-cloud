@@ -26,8 +26,8 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
 
     /**
      * 列表页卡片要的"X 个检查组 / Y 个检查项":按 package_id 一次性批量统计。
-     * ★ 过滤条件和 selectItemsByPackageId 完全一致,保证卡片数字和详情页对得上
-     * ★ 用 GROUP BY 一条 SQL 算完,避免列表每条套餐再查一次(N+1)
+     * 过滤条件和 selectItemsByPackageId 完全一致,保证卡片数字和详情页对得上
+     * 用 GROUP BY 一条 SQL 算完,避免列表每条套餐再查一次(N+1)
      */
     @org.apache.ibatis.annotations.Select("""
             <script>

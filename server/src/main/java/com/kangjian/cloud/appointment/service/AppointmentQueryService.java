@@ -51,7 +51,7 @@ public class AppointmentQueryService {
             // 显式按状态筛(比如 ?status=已取消)
             wrapper.eq(AppointmentEntity::getStatus, status);
         } else {
-            // ★ 默认不显示已取消(2):用户取消了就不该再出现在"我的预约"里
+            // 默认不显示已取消(2):用户取消了就不该再出现在"我的预约"里
             wrapper.ne(AppointmentEntity::getStatus, 2);
         }
 
@@ -61,7 +61,7 @@ public class AppointmentQueryService {
         }
 
         // 批量查套餐名 / 门店名 / 订单号 / 签到记录,避免 N+1
-        // ★ P1-5:签到记录原来是在 buildVO 里一条一条查的(20 条预约 = 20 次 selectOne),
+        // 签到记录原来是在 buildVO 里一条一条查的(20 条预约 = 20 次 selectOne),
         //   现在和上面三个一样先 in(...) 批量查完,再按 appointmentId 做成 Map
         Map<Long, CheckinEntity> checkins = checkinService.mapByAppointmentIds(
                 list.stream().map(AppointmentEntity::getId).toList());
@@ -91,7 +91,7 @@ public class AppointmentQueryService {
                 .toList();
     }
 
-    /** 预约详情(★ id + customer_id 双条件) */
+    /** 预约详情(id + customer_id 双条件) */
     public AppointmentVO detail(Long id) {
         Long customerId = UserContext.getUserId();
         AppointmentEntity a = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
@@ -120,7 +120,7 @@ public class AppointmentQueryService {
                 .timeSlot(a.getTimeSlot())
                 .storeName(storeName)
                 .packageName(packageName)
-                // ★ 详情页改约时要拿 packageId/storeId 去查号源,漏了这两个字段
+                // 详情页改约时要拿 packageId/storeId 去查号源,漏了这两个字段
                 //   前端 loadSlots() 里的 if (!packageId) return 会永远提前返回 → 时段下拉永远空
                 .packageId(a.getPackageId())
                 .storeId(a.getStoreId())

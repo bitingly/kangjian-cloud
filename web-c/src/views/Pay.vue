@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <div v-loading="loading" class="pay-wrap">
-      <!-- ★ 空数组是 truthy:v-if="order" 挡不住下单失败时的 [],必须判 orderNo -->
+      <!-- 空数组是 truthy:v-if="order" 挡不住下单失败时的 [],必须判 orderNo -->
       <div v-if="order?.orderNo" class="kj-card pay-card">
         <div class="pay-head">
           <el-icon :size="42" color="#0e9f6e"><Wallet /></el-icon>
@@ -94,7 +94,7 @@ async function load() {
 async function onPay() {
   paying.value = true
   try {
-    // ★ 支付接口返回的是 PayResult:告诉前端"接下来该做什么",不是一个 boolean
+    // 支付接口返回的是 PayResult:告诉前端"接下来该做什么",不是一个 boolean
     const res = await payOrder(order.value.orderNo)
 
     // ① 支付宝电脑网站支付:后端给了一段自动提交的 <form>,要把它插进页面并提交
@@ -104,7 +104,7 @@ async function onPay() {
       document.body.appendChild(holder)
       const form = holder.querySelector('form')
       if (form) {
-        // ★ innerHTML 插入的 <script> 不会执行,所以必须手动 submit
+        // innerHTML 插入的 <script> 不会执行,所以必须手动 submit
         form.submit()
       } else {
         ElMessage.error('支付表单解析失败,请重试')

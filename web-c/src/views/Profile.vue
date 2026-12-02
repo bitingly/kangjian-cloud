@@ -26,7 +26,7 @@
                 <el-input v-model="form.idCard" :disabled="true" placeholder="已脱敏,不可修改" />
               </el-form-item>
               <el-form-item label="性别">
-                <!-- ★ 语义以库为准:0未知 / 1男 / 2女(后端 ProfileUpdateDTO 同此范围) -->
+                <!-- 语义以库为准:0未知 / 1男 / 2女(后端 ProfileUpdateDTO 同此范围) -->
                 <el-radio-group v-model="form.gender" :disabled="!editing">
                   <el-radio :label="1">男</el-radio>
                   <el-radio :label="2">女</el-radio>
@@ -82,7 +82,7 @@ async function onSave() {
   saving.value = true
   try {
     const res = await updateProfile({ name: form.name, gender: form.gender, birthday: form.birthday })
-    // ★ request.js 约定:保存失败返回 [] —— 不能提示"已保存",也不能悄悄退出编辑态
+    // request.js 约定:保存失败返回 [] —— 不能提示"已保存",也不能悄悄退出编辑态
     //   (后端成功时返回 ProfileVO 对象,失败才是 [])
     if (!res || typeof res !== 'object' || Array.isArray(res)) {
       ElMessage.error('保存失败,资料未修改')

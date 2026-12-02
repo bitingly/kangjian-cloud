@@ -9,9 +9,9 @@ import java.time.LocalDateTime;
 
 /**
  * 操作日志(sys_oper_log)。MIS「操作日志」页【只读】。
- * ★ 表里没有 update_time / deleted 列 → 不能继承 BaseEntity,
+ * 表里没有 update_time / deleted 列 → 不能继承 BaseEntity,
  *   否则 MP 会给每条 SQL 拼 "AND deleted = 0" → Unknown column 'deleted'。
- * ★ 列名和前端不一致的地方(由 LogAdminHandler 映射):
+ * 列名和前端不一致的地方(由 LogAdminHandler 映射):
  *     title → module,oper_name → username,business_type → action,
  *     request_method → method,request_uri → url,create_time → createTime
  */

@@ -23,7 +23,7 @@
             <span class="kj-muted" style="font-size: 12.5px">已满的日期/时段不可选 —— 下单时由后端校验余量</span>
           </div>
           <div class="kj-card-body">
-            <!-- ★ 14 天号源条:一眼看出哪天有号(不用一天天点着试) -->
+            <!-- 14 天号源条:一眼看出哪天有号(不用一天天点着试) -->
             <div v-if="Object.keys(dayAvail).length" class="field-row">
               <span class="label">快捷</span>
               <div v-loading="availLoading" class="day-strip">
@@ -171,7 +171,7 @@ const form = reactive({
 })
 
 /**
- * ★ 幂等键:进入结算页时生成一次,本次提交(以及用户重复点击)都用同一个。
+ * 幂等键:进入结算页时生成一次,本次提交(以及用户重复点击)都用同一个。
  *   后端 oms_order 上有 uk_order_idem 唯一索引 —— 同一个 key 不会生成两笔订单。
  *   换个页面/刷新会重新生成,那是新的下单意图,允许新订单。
  */
@@ -334,17 +334,17 @@ async function onSubmit() {
   submitting.value = true
   try {
     const order = await createOrder({
-      // ★ 商品由后端按购物车勾选项生成,前端只传"用户的选择"
+      // 商品由后端按购物车勾选项生成,前端只传"用户的选择"
       storeId: form.storeId,
       date: form.date,
       slotId: form.slotId,
       timeSlot: form.timeSlot,
       couponId: form.couponId,
-      // ★ 幂等键:同一次结算重复提交只会生成一笔订单
+      // 幂等键:同一次结算重复提交只会生成一笔订单
       idempotentKey: idempotentKey.value,
-      // ★ 不再传 discount:优惠金额必须由后端按 couponId 自己算(F12 可改,不能信)
+      // 不再传 discount:优惠金额必须由后端按 couponId 自己算(F12 可改,不能信)
     })
-    // ★ request.js 约定:业务失败不 reject,而是返回 []。
+    // request.js 约定:业务失败不 reject,而是返回 []。
     //   拿到空数组还继续 success + 跳转 → 会跳到 /pay/undefined 的空白收银台
     if (!order?.orderNo) return
     ElMessage.success('下单成功,请完成支付')
