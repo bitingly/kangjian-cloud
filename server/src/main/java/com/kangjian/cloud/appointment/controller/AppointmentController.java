@@ -2,8 +2,6 @@ package com.kangjian.cloud.appointment.controller;
 
 import com.kangjian.cloud.appointment.dto.AppointmentCreateDTO;
 import com.kangjian.cloud.appointment.dto.AppointmentRescheduleDTO;
-import com.kangjian.cloud.checkin.entity.CheckinEntity;
-import com.kangjian.cloud.checkin.service.CheckinService;
 import com.kangjian.cloud.appointment.service.AppointmentCancelService;
 import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.appointment.service.AppointmentQueryService;
@@ -34,7 +32,6 @@ public class AppointmentController {
     private final AppointmentCreateService appointmentCreateService;
     private final AppointmentQueryService appointmentQueryService;
     private final AppointmentRescheduleService appointmentRescheduleService;
-    private final CheckinService checkinService;
     private final AppointmentCancelService appointmentCancelService;
 
     /** 约号:已支付订单 + 选日期时段 → 扣号源 + 生成预约单 */
@@ -65,13 +62,6 @@ public class AppointmentController {
                                        @Valid @RequestBody AppointmentRescheduleDTO dto) {
         appointmentRescheduleService.reschedule(id, dto.getDate(), dto.getTimeSlot());
         return R.ok(appointmentQueryService.detail(id));
-    }
-
-    /** 到店签到:只能当天签,一次有效,返回排队号 */
-    @Operation(summary = "到店签到")
-    @PostMapping("/appointments/{id}/checkin")
-    public R<CheckinEntity> checkin(@PathVariable Long id) {
-        return R.ok(checkinService.checkin(id));
     }
 
     /**
