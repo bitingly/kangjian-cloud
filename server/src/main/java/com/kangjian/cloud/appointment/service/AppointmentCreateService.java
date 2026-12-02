@@ -193,7 +193,8 @@ public class AppointmentCreateService {
                 + String.format("%03d", ThreadLocalRandom.current().nextInt(1000));
     }
 
-    static String checkinCode(String apptNo) {
+    /** 签到码 = 预约单号后 6 位。C 端展示、管理端核销都用这一个规则,别各自拼 */
+    public static String checkinCode(String apptNo) {
         if (apptNo == null || apptNo.length() < 6) {
             return apptNo;
         }

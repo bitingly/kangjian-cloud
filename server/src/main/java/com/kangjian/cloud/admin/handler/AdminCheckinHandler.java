@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.appointment.entity.AppointmentEntity;
 import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
+import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.checkin.entity.CheckinEntity;
 import com.kangjian.cloud.checkin.mapper.CheckinMapper;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
@@ -67,7 +68,8 @@ public class AdminCheckinHandler extends AdminCrudHandler<AppointmentEntity> {
         m.put("customerName", a.getMemberName());
         m.put("phone", a.getMemberPhone());
         m.put("packageName", p == null ? "" : p.getName());
-        m.put("checkinCode", c != null ? c.getQueueNo() : a.getApptNo());
+        m.put("checkinCode", AppointmentCreateService.checkinCode(a.getApptNo()));
+        m.put("queueNo", c == null ? "" : c.getQueueNo());
         m.put("checkinTime", c == null || c.getCheckinTime() == null ? "" : c.getCheckinTime());
         m.put("status", c == null ? "待签到" : "已签到");
         return m;
