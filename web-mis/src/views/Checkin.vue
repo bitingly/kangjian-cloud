@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <h1 class="kj-page-title">签到接待</h1>
-    <p class="kj-page-sub">扫码或输入预约单号核销,核销成功后自动生成排队号并进入叫号队列</p>
+    <p class="kj-page-sub">输入顾客的 6 位签到码核销,核对姓名和套餐后提交,成功后自动生成排队号并进入叫号队列</p>
 
     <el-row :gutter="14">
       <el-col :xs="24" :md="9">
@@ -10,7 +10,7 @@
           <div class="kj-card-body">
             <el-input
               v-model="code"
-              placeholder="输入预约单号或排队号,如 AP20261202001"
+              placeholder="输入 6 位签到码,如 124616"
               size="large"
               clearable
               @keyup.enter="onCheckin"
@@ -50,8 +50,11 @@
               <template #default="{ row }"><span class="kj-mono">{{ maskPhone(row.phone) }}</span></template>
             </el-table-column>
             <el-table-column prop="packageName" label="套餐" min-width="170" />
-            <el-table-column prop="checkinCode" label="签到码" width="110">
+            <el-table-column prop="checkinCode" label="签到码" width="100">
               <template #default="{ row }"><el-tag size="small" effect="plain">{{ row.checkinCode }}</el-tag></template>
+            </el-table-column>
+            <el-table-column prop="queueNo" label="排队号" width="90">
+              <template #default="{ row }"><span class="kj-mono">{{ row.queueNo || '-' }}</span></template>
             </el-table-column>
             <el-table-column prop="checkinTime" label="签到时间" width="130" />
             <el-table-column label="状态" width="110">
@@ -85,7 +88,7 @@ const checking = ref(false)
 const loading = ref(false)
 const rows = ref([])
 const last = ref(null)
-// 待签到行的 checkinCode 是预约单号(后端兜底),点一下直接填进输入框
+// 待签到的行直接给出 6 位签到码,点一下填进输入框,不用手敲
 const tips = computed(() =>
   rows.value.filter((r) => r.status === '待签到').map((r) => r.checkinCode).filter(Boolean).slice(0, 4),
 )

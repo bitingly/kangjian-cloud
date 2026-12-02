@@ -30,8 +30,11 @@
         <el-table-column label="预约时间" width="190">
           <template #default="{ row }">{{ row.date }} {{ row.timeSlot }}</template>
         </el-table-column>
-        <el-table-column prop="checkinCode" label="签到码 / 预约单号" width="180">
+        <el-table-column prop="checkinCode" label="签到码" width="100">
           <template #default="{ row }"><el-tag size="small" effect="plain">{{ row.checkinCode }}</el-tag></template>
+        </el-table-column>
+        <el-table-column prop="queueNo" label="排队号" width="90">
+          <template #default="{ row }"><span class="kj-mono">{{ row.queueNo || '-' }}</span></template>
         </el-table-column>
         <el-table-column label="状态" width="110">
           <template #default="{ row }">

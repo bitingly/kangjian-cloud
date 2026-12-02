@@ -104,7 +104,7 @@ public class AdminOpsService {
 
     /**
      * 按签到码核销。
-     * 支持两种码:今日排队号(已签到则直接返回信息)、预约单号(执行签到)。
+     * 支持三种码:今日排队号(已签到则直接返回信息)、完整预约单号、6 位签到码(预约单号后 6 位,只在当天有效)。
      */
     public Map<String, Object> checkinByCode(String code, Long operId) {
         if (!StringUtils.hasText(code)) {
@@ -121,12 +121,24 @@ public class AdminOpsService {
             return describe(exist);
         }
 
-        // 2. 预约单号:执行签到(内部校验状态、日期与幂等)
+        // 2. 完整预约单号:执行签到(内部校验状态、日期与幂等)
         AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getApptNo, v)
                 .last("limit 1"));
         if (appt == null) {
-            throw new BizException("签到码无效:既不是今日排队号,也不是有效预约单号");
+            // 3. 6 位签到码 = 预约单号后 6 位。签到码只在当天有效,不跨日期找,避免同尾号串单
+            List<AppointmentEntity> matched = appointmentMapper.selectList(new LambdaQueryWrapper<AppointmentEntity>()
+                    .eq(AppointmentEntity::getExamDate, LocalDate.now())
+                    .in(AppointmentEntity::getStatus, 0, 3)
+                    .apply("appt_no LIKE {0}", "%" + v)
+                    .last("limit 2"));
+            if (matched.size() > 1) {
+                throw new BizException("签到码重复,请让顾客出示完整预约单号");
+            }
+            appt = matched.isEmpty() ? null : matched.get(0);
+        }
+        if (appt == null) {
+            throw new BizException("签到码无效:当天待体检的预约里找不到该码");
         }
         CheckinEntity c = checkinService.checkinByAdmin(appt.getId(), operId);
         log.info("[MIS签到] 核销成功 apptNo={} queueNo={} operId={}", appt.getApptNo(), c.getQueueNo(), operId);

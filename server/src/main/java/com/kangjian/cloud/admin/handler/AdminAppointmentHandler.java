@@ -6,6 +6,7 @@ import com.kangjian.cloud.admin.dto.AdminCrudQuery;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.appointment.entity.AppointmentEntity;
 import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
+import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.checkin.entity.CheckinEntity;
 import com.kangjian.cloud.checkin.mapper.CheckinMapper;
 import com.kangjian.cloud.common.exception.BizException;
@@ -95,6 +96,7 @@ public class AdminAppointmentHandler extends AdminCrudHandler<AppointmentEntity>
         r.put("packageName", null);
         r.put("storeName", null);
         r.put("checkinCode", null);
+        r.put("queueNo", "");
         r.put("status", statusText(e.getStatus(), false));
         return r;
     }
@@ -131,10 +133,11 @@ public class AdminAppointmentHandler extends AdminCrudHandler<AppointmentEntity>
             r.put("orderNo", orderNo.get(e.getOrderId()));
             r.put("packageName", packageName.get(e.getPackageId()));
             r.put("storeName", storeName.get(e.getStoreId()));
-            String code = queueNo.get(e.getId());
-            // 未签到时还没有排队号,用预约单号兜底:前台就是拿预约单号扫码/输入核销的
-            r.put("checkinCode", code != null ? code : e.getApptNo());
-            r.put("status", statusText(e.getStatus(), code != null));
+            String q = queueNo.get(e.getId());
+            // 签到码统一取预约单号后 6 位,和顾客手机上看到的一致;排队号只在核销后才有
+            r.put("checkinCode", AppointmentCreateService.checkinCode(e.getApptNo()));
+            r.put("queueNo", q == null ? "" : q);
+            r.put("status", statusText(e.getStatus(), q != null));
         }
     }
 
