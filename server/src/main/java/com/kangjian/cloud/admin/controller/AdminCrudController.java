@@ -21,7 +21,7 @@ import java.util.Map;
 /**
  * MIS 管理端通用 CRUD —— 一套接口覆盖所有管理页面,按 {domain} 路由到对应的 Handler。
  *
- * <p>前端 src/api/crud.js 的约定(这里必须严格对齐):
+ * <p>路由约定(与前端 src/api/crud.js 严格对齐):
  * <pre>
  *   GET    /api/admin/{domain}?page&amp;size&amp;keyword&amp;status   列表 → { total, list }
  *   GET    /api/admin/{domain}/{id}                          详情
@@ -30,11 +30,9 @@ import java.util.Map;
  *   DELETE /api/admin/{domain}/{id}                          删除(逻辑删除)
  * </pre>
  *
- * <p>鉴权在 AuthInterceptor 里统一做:/api/admin/** 必须是 role=admin 的 token
- * (只有 /api/admin/auth/login 放行),C 端 customer 的 token 到这里会 403。
- *
- * <p>未知 domain 由注册表抛 400「未知的管理模块: xxx」。
- * 列表返回 RPage&lt;Map&gt;,Map 的 key 就是前端列的 prop(见各 Handler 的 toVO)。
+ * <p>鉴权在 AuthInterceptor 统一处理:/api/admin/** 只接受 role=admin 的 token,
+ * customer token 返回 403;未知 domain 返回 400;列表数据为 RPage&lt;Map&gt;,
+ * Map 的 key 即前端列的 prop。
  */
 @RestController
 @RequestMapping("/api/admin")

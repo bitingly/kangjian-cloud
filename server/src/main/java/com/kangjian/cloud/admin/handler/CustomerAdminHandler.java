@@ -19,17 +19,15 @@ import java.util.Objects;
 /**
  * domain = customer → cus_customer(客户档案 / 客户 360)。
  * 前端列:id / name / phone / idCard / gender / age / memberLevel / orderCount / totalAmount / lastExamDate
- *
- * <p>字段来源(和表里不一样的地方):
- * <ul>
- *   <li>name = real_name(为空时退回 nickname)</li>
- *   <li>idCard = id_card_mask(只展示脱敏值,C 端的 hash / 密文列不碰)</li>
- *   <li>gender = gender(0未知 1男 2女;前端 genderText 就是按数字判断的)</li>
- *   <li>age = birthday 折算(表单里的 age 回写为 birthday,见 fromDTO)</li>
- *   <li>memberLevel = level(1普通 2银卡 3金卡)</li>
- *   <li>orderCount / totalAmount = oms_order 聚合(已付款且未取消的单)</li>
- *   <li>lastExamDate = app_appointment 的 MAX(exam_date)(未取消的有效预约)</li>
- * </ul>
+ * <p>
+ * 字段映射(与表列不同之处):
+ * name        = real_name,为空时退回 nickname
+ * idCard      = id_card_mask,只展示脱敏值
+ * gender      = gender(0 未知 1 男 2 女)
+ * age         = birthday 折算,表单回写为 birthday
+ * memberLevel = level(1 普通 2 银卡 3 金卡)
+ * orderCount / totalAmount = oms_order 聚合(已付款且未取消)
+ * lastExamDate = app_appointment 的 MAX(exam_date),未取消的有效预约
  */
 @Component
 @RequiredArgsConstructor

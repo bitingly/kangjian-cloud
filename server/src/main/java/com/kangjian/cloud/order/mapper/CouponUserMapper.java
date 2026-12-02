@@ -6,19 +6,17 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 /**
- * 用户券实例(mkt_coupon_user)—— 只服务于【下单核销】。
- *
- * 放在 order 包的原因：
- *   mkt_coupon_user 在本项目里唯一的写入方就是 OrderCreateService(下单核销券),
- *   商品域的 CouponService 只查券模板(mkt_coupon),不碰这张表。
- *
- * 表结构(V1__init.sql 早就建好了,以前一行代码都没用到,的根因):
- *   coupon_id / customer_id / seq_no    uk_coupon_customer_seq(coupon_id,customer_id,seq_no)
- *   status                              0未用 1已用 2过期 3锁定
- *   order_id / used_time                核销时回填,能反查是哪笔订单用的
- *
- * 核销一律用【条件更新 + 看影响行数】,不用"先查再改":
- *   并发下两个请求都能查到 status=0,只有一个 UPDATE 能命中。
+ * 用户券实例(mkt_coupon_user),只服务于下单核销。
+ * <p>
+ * 放在 order 包:本项目里唯一写入方是 OrderCreateService,商品域的 CouponService
+ * 只查券模板(mkt_coupon),不碰这张表。
+ * <p>
+ * 关键列:
+ * coupon_id / customer_id / seq_no   uk_coupon_customer_seq(coupon_id, customer_id, seq_no)
+ * status                               0 未用 1 已用 2 过期 3 锁定
+ * order_id / used_time                 核销时回填,可反查订单
+ * <p>
+ * 核销一律用条件更新并检查影响行数,不用"先查再改":并发下只有一个 UPDATE 能命中。
  */
 public interface CouponUserMapper {
 

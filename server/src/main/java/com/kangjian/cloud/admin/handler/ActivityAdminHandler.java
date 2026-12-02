@@ -15,18 +15,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * domain = activity → mkt_activity(营销活动,由 V16 重建)。
+ * domain = activity → mkt_activity(营销活动,V16 重建)。
  * 前端列:id / name / type / scope / startTime / endTime / status
- *
- * <p>这个域最特殊:前端的 status 是【进行中 / 未开始 / 已结束】,而表里 status 只是启用标志。
- * 所以:
- * <ul>
- *   <li>展示:status=0(停用)→ 已结束;否则按 now 与 start_time / end_time 实时推导;</li>
- *   <li>过滤:三种中文翻译成"时间区间 + status"的组合条件(不能直接 eq status);</li>
- *   <li>写入:进行中 / 未开始 → 1(启用),已结束 → 0(停用)。实际展示仍由时间决定,不会说谎。</li>
- * </ul>
- * 另外 type 直接存中文(V16 把列改成 VARCHAR):前端传的就是这三个中文,
- * 用 tinyint 的 1满减/2折扣/3时段特惠 反而不够一一对应。
+ * <p>
+ * 本域特殊:前端 status 是"进行中 / 未开始 / 已结束",表中 status 只是启用标志:
+ * 展示 —— status=0 视为已结束,否则由 now 与 start_time / end_time 推导;
+ * 过滤 —— 三种中文翻译为"时间区间 + status"组合条件,不能直接 eq status;
+ * 写入 —— 进行中 / 未开始写 1,已结束写 0;实际展示仍由时间决定。
+ * type 直接存中文(V16 已改为 VARCHAR),与前端三值一一对应。
  */
 @Component
 @RequiredArgsConstructor

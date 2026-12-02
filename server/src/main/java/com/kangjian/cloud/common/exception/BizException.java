@@ -4,18 +4,10 @@ import com.kangjian.cloud.common.result.RCode;
 import lombok.Getter;
 
 /**
- * 业务异常:哪里都能 throw,由 GlobalExceptionHandler 统一转成 R。
- *
- * 以前两个带 int code 的构造器都把入参 code 丢掉、写死 400,
- *   而且 (int code) 那个连 super(msg) 都没有 → getMessage() 返回 null → 前端弹"请求失败":
- *
- *     throw new BizException(409, "库存不足")  →  {"code":400,"msg":"库存不足"}   (code 被丢了)
- *     throw new BizException(409)              →  {"code":400,"msg":null}        (code、msg 都丢了)
- *
- *   现在 code 原样保留,msg 为空时给一句兜底文案,保证响应里永远有可读的 msg。
- *
- * 兼容性:全项目的 throw 走的都是 new BizException(String) → code 仍然是 400,
- *   没有一处已有接口的返回码会变(不会把 400 变成 500)。
+ * 业务异常:任意层可抛出,由 GlobalExceptionHandler 统一转成 R。
+ * <p>
+ * 两个带 int code 的构造器保留入参 code,msg 为空时给兜底文案,保证响应里始终有可读 msg。
+ * 现有调用都走 new BizException(String),code 仍为 400,已有接口的返回码不受影响。
  */
 @Getter
 public class BizException extends RuntimeException {

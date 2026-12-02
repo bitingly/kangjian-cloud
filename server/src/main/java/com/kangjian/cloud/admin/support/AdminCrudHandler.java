@@ -23,24 +23,14 @@ import java.util.Map;
 
 /**
  * 一个管理域(domain)的通用 CRUD 处理器 —— 模板方法模式。
- *
- * <p>设计要点(不采用反射自动映射的通用 Controller 的原因):
- * <ol>
- *   <li>前端列的 prop 和数据库列名【经常不一致】(menu.name → menuName、sys_user.real_name →
- *       realName、oper_log.request_uri → url、cus_customer.id_card_mask → idCard ...),
- *       自动同名映射一定会漏字段,所以每个域写一个 Handler,在 {@link #toVO} / {@link #fromDTO}
- *       里【显式】列清楚;</li>
- *   <li>status 传的是中文,每个域的中文集合还不一样(启用/停用、成功/失败、进行中/未开始/已结束),
- *       由子类各自给出中文↔tinyint 的字典;</li>
- *   <li>计算字段(套餐数、订单数、角色名、上级名称)要批量查,不能每行一次 —— 子类在
- *       {@link #fillComputed} 里用 id 集合一次查出来。</li>
- * </ol>
- *
- * <p>公共动作(分页 / 详情 / 新增 / 修改 / 删除、关键字拼条件、参数类型转换、逻辑删除)只写一遍,
- * 放在本类里;子类只描述"差异"。
- *
- * <p>行数据用 LinkedHashMap 输出而不是 13 个 VO 类:这里的 Map key 就是前端列的 prop,
- * 和 {@link #toVO} 一一对应,反而不会有"实体加了字段但 VO 忘了加"的漂移。
+ * <p>
+ * 公共动作(分页/详情/新增/修改/删除、关键字拼条件、类型转换、逻辑删除)只写一遍,
+ * 子类只描述差异,原因:
+ * 1. 前端 prop 与数据库列名经常不一致,必须显式映射,反射同名映射会漏字段;
+ * 2. status 的中文字典每个域都不同,由子类各自给出;
+ * 3. 计算字段(套餐数/订单数/角色名)需按 id 集合批量查,不能逐行查。
+ * <p>
+ * 行数据用 LinkedHashMap 输出,key 即前端 prop,避免实体加了字段而 VO 漏加。
  *
  * @param <E> 实体类型(MP 的 BaseMapper 泛型决定表名)
  */

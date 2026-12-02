@@ -18,18 +18,16 @@ public interface PaymentChannel {
     RefundResult refund(RefundContext ctx);
 
     /**
-     * 查询渠道侧【实收金额】。
-     *
-     * 默认方法的原因：这是"可选能力"。给 default 返回 null,
-     *   所有已有/未来的渠道实现都不用改;拿不到金额的渠道(之前的 mock)就退化成
-     *   "只比对支付单金额 vs 订单应付金额",不会因为加了这个方法而编译不过。
-     * 语义:
-     *     - 渠道确认【已支付】→ 返回实收金额(支付宝 alipay.trade.query 的 total_amount)
-     *     - 未支付 / 查不到 / 渠道根本给不出金额 → 返回 null
-     *   调用方(PaymentService.markPaid)只在非 null 时才做"实收 vs 应付"比对。
+     * 查询渠道侧实收金额。
+     * <p>
+     * 设计为 default 方法:属于可选能力,返回 null 表示渠道给不出金额,
+     * 已有和未来的实现都无需改动。调用方只在非 null 时做"实收 vs 应付"比对。
+     * <p>
+     * 返回值:渠道确认已支付 → 实收金额(支付宝 alipay.trade.query 的 total_amount);
+     * 未支付 / 查不到 / 渠道不支持 → null。
      *
      * @param payNo 支付单号(= 渠道的 out_trade_no)
-     * @return 实收金额;拿不到就 null
+     * @return 实收金额,拿不到为 null
      */
     default BigDecimal queryPaidAmount(String payNo) {
         return null;

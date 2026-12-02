@@ -17,18 +17,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 初始化 MIS 管理员账号 —— 仅当 sys_user 表【一条记录都没有】时执行(空库 / 新机器)。
- *
- * <p>需要它的原因：V2__seed.sql 第 2 行的注释写着"管理员账号由 AdminSeeder 在启动时用 BCrypt 生成
- * (admin / 123456)",但代码里从来没有这个类,也没有任何迁移插入 sys_user ——
- * 也就是说干净库上 /api/admin/auth/login 永远返回"用户名或密码错误"。
- * 这个类是补齐那条注释对应的启动引导。
- *
- * <p>安全边界:
- * <ul>
- *   <li>只在 sys_user 全表为空时插入,已有任何员工账号的库【绝不会】被动;</li>
- *   <li>密码 123456 只用于本地/演示,生产请登录后立刻改(或者删掉本类,用 V 迁移插入自己的管理员)。</li>
- * </ul>
+ * 初始化 MIS 管理员账号:仅在 sys_user 表为空时执行(空库 / 新机器)。
+ * <p>
+ * V2__seed.sql 的注释写明管理员由启动时用 BCrypt 生成,但此前没有对应实现,
+ * 干净库上管理端登录始终失败,本类补齐这一引导步骤。
+ * <p>
+ * 安全边界:仅在 sys_user 全表为空时插入,已有账号的库不会被改动;
+ * 默认密码 123456 仅用于本地和演示,生产环境登录后应立即修改。
  */
 @Slf4j
 @Component

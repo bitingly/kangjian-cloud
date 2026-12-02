@@ -201,21 +201,12 @@ public class PaymentService {
     }
 
     /**
-     * 支付成功处理(入账前必须校验金额)。
-     *
-     * 老问题:这里只要走到就无条件把支付单置成功、订单置已支付,
-     *         没有任何地方比对过"渠道实收金额"和"订单应付金额",
-     *         于是一旦渠道侧金额可被改小(或者以后接了一个不校验金额的渠道),
-     *         就会出现"付 1 分钱、订单标已支付"。
-     *
-     * @param paidAmount 渠道回传的【实收金额】。
-     *                   现在由 PaymentChannel.queryPaidAmount() 提供:支付宝走 alipay.trade.query
-     *                   拿 total_amount;mock / 拿不到金额的渠道返回 null。
-     *                   传 null 时退化成两条一致性校验:
-     *                     ① 支付单金额必须合法(非空、非负)
-     *                     ② 支付单金额必须 == 订单应付金额(对不上就是数据被改过/串单)
-     *                   传了非 null 就先做"渠道实收 vs 应付"比对,
-     *                   "付 1 分钱标已支付"这条路就堵死了。
+     * 支付成功处理,入账前必须校验金额。
+     * <p>
+     * @param paidAmount 渠道回传的实收金额:
+     *                   - 非 null:先比对"渠道实收 vs 订单应付",不一致则拒绝入账;
+     *                   - null(mock 或渠道查不到):退化为"支付单金额合法且等于订单应付金额"。
+     * 两条校验共同堵住"付 1 分钱、订单标已支付"的路径。
      */
     private void markPaid(String payNo, String tradeNo, BigDecimal paidAmount) {
         // ① 查支付单
