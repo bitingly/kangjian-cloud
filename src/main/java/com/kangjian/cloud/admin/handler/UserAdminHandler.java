@@ -101,8 +101,6 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
         row.put("id", entity.getId());
         row.put("username", entity.getUsername());
         row.put("realName", entity.getRealName());
-        row.put("deptName", null);      // fillComputed 里补
-        row.put("roleNames", "");       // fillComputed 里补
         row.put("phone", entity.getPhone());
         row.put("status", labelOf(STATUS_TEXT, entity.getStatus()));
         row.put("lastLoginTime", fmt(entity.getLastLoginTime()));
@@ -129,10 +127,6 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
         if (phone != null) {
             entity.setPhone(phone);
         }
-        String deptName = text(dto, "deptName");
-        if (deptName != null) {
-            entity.setDeptId(resolveDeptId(deptName));
-        }
         Integer status = statusCode(text(dto, "status"));
         if (status != null) {
             entity.setStatus(status);
@@ -157,7 +151,6 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
 
     @Override
     protected void afterInsert(SysUser entity, Map<String, Object> dto) {
-        syncRoles(entity.getId(), text(dto, "roleNames"));
     }
 
     @Override
@@ -165,24 +158,12 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
         if (StringUtils.hasText(entity.getUsername())) {
             assertUsernameFree(entity.getUsername(), entity.getId());
         }
-        syncRoles(entity.getId(), text(dto, "roleNames"));
     }
 
     @Override
     protected void fillComputed(List<SysUser> entities, List<Map<String, Object>> rows) {
-        if (entities.isEmpty()) {
-            return;
-        }
-        List<Long> deptIds = entities.stream().map(SysUser::getDeptId).filter(Objects::nonNull).toList();
-        List<Long> userIds = entities.stream().map(SysUser::getId).filter(Objects::nonNull).toList();
-        Map<Long, String> deptNames = lookup.deptNames(deptIds);
-        Map<Long, List<String>> roleNames = lookup.roleNamesByUser(userIds);
-        for (int i = 0; i < entities.size(); i++) {
-            SysUser user = entities.get(i);
-            rows.get(i).put("deptName", user.getDeptId() == null ? null : deptNames.get(user.getDeptId()));
-            List<String> roles = roleNames.get(user.getId());
-            rows.get(i).put("roleNames", roles == null ? "" : String.join(", ", roles));
-        }
+        // 员工列表没有需要补的字段:部门 / 角色 两列已随「系统管理」一并移除,
+        // 这里保留空实现是因为基类模板方法要求子类可覆写,不代表还有隐藏计算。
     }
 
     /** 账号唯一:先查一次给个人话,避免只看到"操作太快了"(uk_user_username 仍然兜底) */
