@@ -75,8 +75,9 @@ async function callNext() {
 
 async function finishCurrent() {
   if (!current.value) return
-  await finishQueue(current.value.id)
-  ElMessage.success('已完成')
+  const res = await finishQueue(current.value.id)
+  const no = res?.reportNo ? `,报告 ${res.reportNo} 已生成(异常 ${res.abnormalCount ?? 0} 项)` : ''
+  ElMessage.success('已完成' + no)
   load()
 }
 

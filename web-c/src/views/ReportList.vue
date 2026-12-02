@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <h1 class="kj-page-title">我的报告</h1>
-    <p class="kj-page-sub">体检完成后由医生审核,报告异步生成,可在线查看与下载</p>
+    <p class="kj-page-sub">完成体检后自动生成,可在线查看与下载</p>
 
     <div v-loading="loading" class="kj-card">
       <el-table v-if="list.length" :data="list">
