@@ -1,0 +1,89 @@
+# 康检云 · 一键部署
+#   用法:cp .env.example .env  ->  改 .env  ->  docker compose up -d --build
+#   访问:客户端 http://<服务器IP>/      管理端 http://<服务器IP>:8081/
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: kangjian_cloud
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 后端要等 MySQL 真正能连上再启动,否则 Flyway 会连不上直接退出
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    networks: [kangjian]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [kangjian]
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/kangjian_cloud?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET}
+      # 演示环境保持 mock:点支付直接成功,不需要任何支付密钥
+      PAY_CHANNEL: mock
+      PAY_FRONT_URL: ${PUBLIC_URL}/orders
+      LOG_PATH: /var/log/kangjian/cloud-server.log
+      EMAIL_RETURN_MOCK_CODE: "false"
+    volumes:
+      - server-logs:/var/log/kangjian
+    expose:
+      - "8080"
+    networks: [kangjian]
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "80:80"
+      - "8081:8081"
+    networks: [kangjian]
+
+volumes:
+  mysql-data:
+  redis-data:
+  server-logs:
+
+networks:
+  kangjian:
+    driver: bridge

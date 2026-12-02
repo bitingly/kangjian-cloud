@@ -1,0 +1,34 @@
+# 后端镜像:多阶段构建(maven 打包 -> 只留 JRE + jar)
+# 构建上下文是仓库根目录,由 deploy/docker-compose.yml 指定
+
+# ---------- 阶段 1:打包 ----------
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /build
+
+# 先只拷 pom,把依赖层单独缓存:改代码不会重新拉一遍依赖
+COPY deploy/maven-settings.xml /root/.m2/settings.xml
+COPY server/pom.xml ./
+RUN mvn -B -q dependency:go-offline
+
+# 再拷源码打包(跳过测试:测试在 CI/本地跑,不在镜像构建里跑)
+COPY server/src ./src
+RUN mvn -B -q clean package -DskipTests
+
+# ---------- 阶段 2:运行 ----------
+FROM eclipse-temurin:17-jre-jammy
+
+# 时区必须设,否则 Jackson 的 Asia/Shanghai、签到"当天"判断都会漂
+ENV TZ=Asia/Shanghai \
+    SPRING_PROFILES_ACTIVE=prod \
+    JAVA_OPTS="-Xms256m -Xmx512m"
+
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
+    && mkdir -p /var/log/kangjian
+
+WORKDIR /app
+COPY --from=build /build/target/*.jar app.jar
+
+EXPOSE 8080
+
+# exec 形式启动,让 java 成为 PID 1,容器的 SIGTERM 才能传到 JVM
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

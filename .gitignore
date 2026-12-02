@@ -34,3 +34,7 @@ kangjian-cloud-server/
 kangjian-cloud-web-c/
 kangjian-cloud-web-mis/
 debug.log
+
+# ---------- 部署环境变量(含密码,不进仓库)----------
+deploy/.env
+
