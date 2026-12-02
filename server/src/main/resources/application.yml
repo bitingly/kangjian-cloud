@@ -100,11 +100,11 @@ kj:
     # ★ 签名密钥【不进仓库】:在 application-local.yml 里配 kj.jwt.secret,
     #   或设置环境变量 JWT_SECRET(模板见 application-local.yml.example)
     expire-hours: ${JWT_EXPIRE_HOURS:24}
-  sms:
+  email-code:
     ttl-seconds: 300
     cooldown-seconds: 60
     max-attempts: 5
-    return-mock-code: ${SMS_RETURN_MOCK_CODE:false}
+    return-mock-code: ${EMAIL_RETURN_MOCK_CODE:false}
   login:
     max-fail: 5
     lock-minutes: 10

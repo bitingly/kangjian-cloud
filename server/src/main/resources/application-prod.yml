@@ -21,7 +21,7 @@ springdoc:
     enabled: false
 
 kj:
-  sms:
+  email-code:
     return-mock-code: false
 
 server:

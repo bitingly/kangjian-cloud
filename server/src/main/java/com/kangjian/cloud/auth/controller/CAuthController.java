@@ -4,7 +4,7 @@ import com.kangjian.cloud.auth.dto.LoginDTO;
 import com.kangjian.cloud.auth.dto.RegisterDTO;
 import com.kangjian.cloud.auth.dto.SendCodeDTO;
 import com.kangjian.cloud.auth.service.AuthService;
-import com.kangjian.cloud.auth.service.SmsCodeService;
+import com.kangjian.cloud.auth.service.EmailCodeService;
 import com.kangjian.cloud.auth.vo.LoginVO;
 import com.kangjian.cloud.common.result.R;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,18 +30,18 @@ import java.util.Map;
 public class CAuthController {
 
     private final AuthService authService;
-    private final SmsCodeService smsCodeService;
+    private final EmailCodeService emailCodeService;
 
     /** 只在 dev 回显验证码;prod 强制 false */
-    @Value("${kj.sms.return-mock-code:false}")
+    @Value("${kj.email-code.return-mock-code:false}")
     private boolean returnMockCode;
 
     @Operation(summary = "发送邮箱验证码")
     @PostMapping("/sms")
     public R<Map<String, Object>> sendCode(@Valid @RequestBody SendCodeDTO dto) {
         String email = dto.getEmail().trim().toLowerCase(Locale.ROOT);
-        String code = smsCodeService.send(email);
-        boolean mailed = smsCodeService.mailEnabled();
+        String code = emailCodeService.send(email);
+        boolean mailed = emailCodeService.mailEnabled();
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("tip", mailed ? "验证码已发送到邮箱,5 分钟内有效"
