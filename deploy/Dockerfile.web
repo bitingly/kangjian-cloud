@@ -1,0 +1,39 @@
+# 前端镜像:两个 Vue 应用各自构建 -> 塞进同一个 nginx
+# 客户端(web-c)走 80 端口,管理端(web-mis)走 8081 端口,由 nginx 分成两个 server 块
+
+# ---------- 客户端 ----------
+FROM node:22-alpine AS build-c
+
+WORKDIR /app
+# npm 源换成国内镜像,否则 npm ci 会很慢
+RUN npm config set registry https://registry.npmmirror.com
+
+# 先装依赖,单独一层缓存
+COPY web-c/package.json web-c/package-lock.json ./
+RUN npm ci
+
+COPY web-c/ ./
+RUN npm run build
+
+# ---------- 管理端 ----------
+FROM node:22-alpine AS build-mis
+
+WORKDIR /app
+RUN npm config set registry https://registry.npmmirror.com
+
+COPY web-mis/package.json web-mis/package-lock.json ./
+RUN npm ci
+
+COPY web-mis/ ./
+RUN npm run build
+
+# ---------- 运行 ----------
+FROM nginx:1.27-alpine
+
+RUN rm -f /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/default.conf /etc/nginx/conf.d/default.conf
+
+COPY --from=build-c   /app/dist /usr/share/nginx/html/web-c
+COPY --from=build-mis /app/dist /usr/share/nginx/html/web-mis
+
+EXPOSE 80 8081

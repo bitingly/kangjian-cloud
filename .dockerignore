@@ -1,0 +1,15 @@
+# 构建上下文是仓库根目录,这里列出不该进镜像的东西
+# 不加的话 docker build 会把 node_modules 和 target 一起发给 docker daemon,慢几十倍
+
+.git
+.gitignore
+.idea
+_archive
+
+**/node_modules
+**/dist
+**/target
+
+server/run-*.log
+server/run-*.err.log
+server/src/main/resources/application-local.yml

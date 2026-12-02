@@ -82,7 +82,7 @@ Flyway 管理全部 DDL，当前 V1 → V16。空库启动会自动建表并灌�
 CREATE DATABASE kangjian_cloud DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci;
 ```
 
-不需要手动建表，启动时 Flyway 会自动执行 `server/src/main/resources/db/migration` 下的 16 个脚本。
+不需要手动建表，启动时 Flyway 会自动执行 `server/src/main/resources/db/migration` 下的 17 个脚本，其中 `V2`、`V4`、`V11` 会写入演示数据（4 个分类、6 个套餐、2 家门店、未来 7 天号源、优惠券、检查组）。管理端管理员账号在空库首次启动时由 `AdminAccountInitializer` 用 BCrypt 生成。
 
 ### 3. 配置
 
@@ -121,11 +121,99 @@ npm install
 npm run dev        # http://127.0.0.1:5174
 ```
 
-两个前端各有一个 Mock 开关，在 `src/utils/request.js`：
+两个前端的所有请求都走后端接口，没有 mock 开关，启动前必须先把后端跑起来（`vite.config.js` 里已把 `/api`、`/files` 代理到 `127.0.0.1:8080`）。
 
-```js
-export const USE_MOCK = true   // true 不依赖后端；false 走后端接口
+---
+
+## 部署上线
+
+`deploy/` 下是一套 Docker Compose 配置，一台装了 Docker 的 Linux 机器上一条命令就能起：
+
+```text
+docker compose 编排
+├── mysql   8.0        数据卷持久化
+├── redis   7          AOF 持久化
+├── server  Spring Boot 多阶段构建（Maven 打包 -> JRE 运行）
+└── web     nginx，80 端口客户端、8081 端口管理端
 ```
+
+### 1. 准备
+
+- 一台 2C4G 以上的 Linux 服务器，装好 Docker 和 Docker Compose 插件
+- 安全组/防火墙放行 80 和 8081
+
+### 2. 拉代码、写配置
+
+```bash
+git clone <仓库地址> kangjian-cloud
+cd kangjian-cloud/deploy
+cp .env.example .env
+```
+
+编辑 `.env`，三个值都要改：
+
+```bash
+# 数据库 root 密码，自己定
+MYSQL_ROOT_PASSWORD=换成强密码
+
+# JWT 签名密钥，至少 32 位。生成一个：
+openssl rand -base64 32
+JWT_SECRET=把上面命令的输出粘贴进来
+
+# 对外访问地址，支付完成跳回用；换域名时同步改这里
+PUBLIC_URL=http://你的服务器IP
+```
+
+> **数据库名不要改。** `V1__init.sql` 里写死了 `CREATE DATABASE kangjian_cloud` 和 `USE kangjian_cloud`，
+> 换成别的库名会让后续迁移找不到表。Compose 里已经固定成 `kangjian_cloud`，保持默认即可。
+
+### 3. 启动
+
+```bash
+cd deploy
+docker compose up -d --build
+```
+
+首次构建要拉 Maven 依赖和 npm 包，5~15 分钟。之后改代码重建只需增量。
+
+镜像构建时 `Dockerfile.server` 会通过 `deploy/maven-settings.xml` 走阿里云 Maven 镜像，`Dockerfile.web` 用 `npmmirror`，网络不会卡住。
+
+### 4. 验证
+
+```bash
+docker compose ps            # 四个服务都应该是 Up (healthy)
+docker compose logs -f server | head -50
+```
+
+看到 `[MIS] 空库初始化完成:管理员账号 admin / 123456` 就说明库建好了。
+
+- 客户端：`http://服务器IP/`
+- 管理端：`http://服务器IP:8081/`，账号 `admin / 123456`
+- 接口文档在生产 profile 下是关闭的（`application-prod.yml` 里 `springdoc.api-docs.enabled=false`）
+
+### 5. 演示号源过期怎么办
+
+`V4__seed_demo.sql` 写入的号源是“迁移执行当天往后 7 天”，部署一两周后预约页就没有可选日期了。用这个脚本滚动补齐（幂等，重复执行不会覆盖已约数量）：
+
+```bash
+docker compose exec -T mysql \
+  mysql -uroot -p"$MYSQL_ROOT_PASSWORD" kangjian_cloud < demo-refresh-schedules.sql
+```
+
+长期挂演示站的话，可以加一条 cron 每天跑一次。
+
+### 6. 上域名和 HTTPS
+
+前面套一层 nginx 或 Caddy 做 TLS 终止，把 443 反代到本机的 80（客户端）和 8081（管理端），同时把 `.env` 的 `PUBLIC_URL` 改成 `https://你的域名`。容器内部的 nginx 不需要改。
+
+### 常见问题
+
+| 现象 | 原因 |
+|---|---|
+| `server` 启动后立刻退出，日志里有 `Communications link failure` | MySQL 还没就绪，等 healthcheck 通过；仍失败就看 `docker compose logs mysql` |
+| 打开页面白屏、接口 404 | 反代没生效，检查是否访问的是 80/8081 而不是 8080 |
+| 登录提示账号密码错误 | 空库才会自动建 admin，已有数据时不会覆盖；确认库是新建的 |
+| 支付点了没反应 | 演示环境 `PAY_CHANNEL=mock`，正常应直接跳成功；若报错看 server 日志 |
 
 ---
 
@@ -182,9 +270,11 @@ export const USE_MOCK = true   // true 不依赖后端；false 走后端接口
 
 ## 已知限制
 
-- 支付宝使用沙箱环境，回调地址需要公网可达（本地联调可用内网穿透，或依赖主动查单）
+- 支付目前跑 `mock` 渠道，演示环境不会真实扣款；接支付宝需要自己配密钥，且回调地址必须公网可达
+- 管理端“套餐编辑”里的检查组/检查项改动不会落库，只能改套餐基本信息（`pms_package_group`、`pms_item` 的增删尚未实现）
+- 工作台“近 7 日订单量”统计的是预约数（按 `exam_date` 计数），不是订单数，口径待统一
 - 未做压测，没有性能数据
-- 单元测试尚未补齐
+- 单元测试 23 个，覆盖下单、支付、预约、退款四块，没有集成测试和 CI
 
 ---
 
