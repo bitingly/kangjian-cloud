@@ -132,7 +132,8 @@ public class AdminAppointmentHandler extends AdminCrudHandler<AppointmentEntity>
             r.put("packageName", packageName.get(e.getPackageId()));
             r.put("storeName", storeName.get(e.getStoreId()));
             String code = queueNo.get(e.getId());
-            r.put("checkinCode", code);
+            // 未签到时还没有排队号,用预约单号兜底:前台就是拿预约单号扫码/输入核销的
+            r.put("checkinCode", code != null ? code : e.getApptNo());
             r.put("status", statusText(e.getStatus(), code != null));
         }
     }

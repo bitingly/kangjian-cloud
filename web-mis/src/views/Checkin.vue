@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <h1 class="kj-page-title">签到接待</h1>
-    <p class="kj-page-sub">扫签到码 / 输入签到码核销,核销成功后自动进入叫号队列</p>
+    <p class="kj-page-sub">扫码或输入预约单号核销,核销成功后自动生成排队号并进入叫号队列</p>
 
     <el-row :gutter="14">
       <el-col :xs="24" :md="9">
@@ -10,7 +10,7 @@
           <div class="kj-card-body">
             <el-input
               v-model="code"
-              placeholder="输入签到码,如 A1001"
+              placeholder="输入预约单号或排队号,如 AP20261202001"
               size="large"
               clearable
               @keyup.enter="onCheckin"
@@ -28,8 +28,8 @@
               </div>
             </el-alert>
 
-            <div class="tip-box">
-              <div class="tip-title">可用测试签到码</div>
+            <div v-if="tips.length" class="tip-box">
+              <div class="tip-title">今日待签到(点击填入)</div>
               <div class="tip-codes">
                 <el-tag v-for="c in tips" :key="c" effect="plain" style="cursor: pointer" @click="code = c">{{ c }}</el-tag>
               </div>
@@ -73,7 +73,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Stamp } from '@element-plus/icons-vue'
 import * as crud from '@/api/crud'
@@ -85,7 +85,10 @@ const checking = ref(false)
 const loading = ref(false)
 const rows = ref([])
 const last = ref(null)
-const tips = ['A1001', 'A1002', 'A1003', 'A1004']
+// 待签到行的 checkinCode 是预约单号(后端兜底),点一下直接填进输入框
+const tips = computed(() =>
+  rows.value.filter((r) => r.status === '待签到').map((r) => r.checkinCode).filter(Boolean).slice(0, 4),
+)
 
 async function load() {
   loading.value = true
