@@ -1,167 +1,190 @@
-# 康检云 · 健康体检系统
+# 康检云 · 健康体检预约平台
 
-学习演示项目 **数据全为虚构**,不涉及真实医疗数据。
+![Java](https://img.shields.io/badge/Java-17-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-green)
+![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.9-blue)
+![MySQL](https://img.shields.io/badge/MySQL-8-4479A1)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D)
+![Vue](https://img.shields.io/badge/Vue-3-42b883)
+
+一个面向体检机构的预约与订单管理平台：客户在线浏览套餐、下单支付、预约到店、签到叫号、下载报告；员工在管理端维护套餐、排班、客户、订单和报告。
+
+> 演示项目，所有数据均为虚构，不涉及真实医疗数据。
+
+---
+
+## 目录结构
 
 ```
 kangjian-cloud/
-├── kangjian-cloud-server/        # 后端:Spring Boot 3.5.16 + MyBatis-Plus + MySQL 8 + Redis
-│   └── src/main/resources/db/migration/V1__init.sql   # 40 张表完整 DDL(Flyway 自动执行)
-├── kangjian-cloud-web-c/         # C 端(客户):Vue3 + Element Plus,开发端口 5173
-├── kangjian-cloud-web-mis/       # MIS 端(员工):Vue3 + Element Plus + ECharts,开发端口 5174
-└── docs/                         # 架构图 / 压测报告 / 演示脚本
+├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（168 个类 / ~9K 行）
+├── web-c/      客户端：Vue 3 + Element Plus（15 个页面）
+└── web-mis/    管理端：Vue 3 + Element Plus + ECharts（25 个页面）
 ```
 
 ---
 
-## 一、两个前端怎么跑
+## 核心设计
 
-```powershell
-# C 端(客户)
-cd "F:\java code\kangjian-cloud\kangjian-cloud-web-c"
-npm install
-npm run dev          # → http://127.0.0.1:5173
+**支付渠道抽象**
 
-# MIS 端(员工)
-cd "F:\java code\kangjian-cloud\kangjian-cloud-web-mis"
-npm install
-npm run dev          # → http://127.0.0.1:5174
+支付入口只依赖 `PaymentChannel` 接口，支付宝沙箱和 Mock 渠道各是一个实现类，靠配置切换，业务代码不需要知道当前走哪个渠道。
+
+```
+PaymentChannel (interface)
+├── AlipayPaymentChannel   @Component("alipay")   电脑网站支付
+└── MockPaymentChannel     @Component("mock")     本地联调，直接按成功处理
 ```
 
-**登录方式(现在是 Mock 模式,不需要后端)**
+**订单幂等**
+
+下单时写入按客户维度生成的幂等键，配合数据库唯一索引兜底。用户重复点击或客户端重试时，第二次插入直接冲突，捕获后返回已存在的订单，不会产生两笔。
+
+**预约防重**
+
+`AppointmentDuplicateChecker` 在创建预约前校验同一客户、同一门店、同一时段是否已有有效预约，避免重复占号。
+
+**认证与限流**
+
+JWT 无状态认证，C 端与管理端 token 隔离（不同存储 key、不同拦截路径）。登录失败次数存 Redis，连续 5 次错误锁定 10 分钟。
+
+**数据库版本化**
+
+Flyway 管理全部 DDL，当前 V1 → V16。空库启动会自动建表并灌入种子数据，不需要手动执行 SQL。
+
+---
+
+## 技术栈
+
+| 层 | 技术 |
+|---|---|
+| 后端 | Java 17、Spring Boot 3.5.16、MyBatis-Plus 3.5.9、Spring Validation |
+| 数据 | MySQL 8、Redis、Flyway |
+| 安全 | JWT、自定义拦截器、Redis 登录失败计数 |
+| 支付 | 支付宝沙箱（电脑网站支付）+ Mock 渠道 |
+| 前端 | Vue 3、Element Plus、ECharts、Vite、Axios |
+| 文档 | SpringDoc OpenAPI 3（Swagger UI） |
+
+---
+
+## 快速开始
+
+### 1. 准备环境
+
+- JDK 17
+- MySQL 8
+- Redis
+- Node.js 18+
+
+### 2. 建库
+
+```sql
+CREATE DATABASE kangjian_cloud DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci;
+```
+
+不需要手动建表，启动时 Flyway 会自动执行 `server/src/main/resources/db/migration` 下的 16 个脚本。
+
+### 3. 配置
+
+```bash
+cd server/src/main/resources
+cp application-local.yml.example application-local.yml
+```
+
+`application-local.yml` 用来放本地密钥，已在 `.gitignore` 中，不会提交。
+
+- 只想跑通流程：`kj.pay.channel` 保持 `mock`，不需要任何支付配置
+- 想接真实支付宝：填 `app-id`、`private-key`、`alipay-public-key`，并把 `channel` 改成 `alipay`
+
+数据库和 Redis 连接可以通过环境变量覆盖（`DB_URL` / `DB_USER` / `DB_PASSWORD` / `REDIS_HOST`），也可以直接改 `application.yml`。
+
+### 4. 启动后端
+
+```bash
+cd server
+mvn spring-boot:run
+```
+
+默认端口 `8080`，接口文档：http://127.0.0.1:8080/swagger-ui.html
+
+### 5. 启动前端
+
+```bash
+# 客户端
+cd web-c
+npm install
+npm run dev        # http://127.0.0.1:5173
+
+# 管理端
+cd web-mis
+npm install
+npm run dev        # http://127.0.0.1:5174
+```
+
+两个前端各有一个 Mock 开关，在 `src/utils/request.js`：
+
+```js
+export const USE_MOCK = true   // true 不依赖后端；false 走后端接口
+```
+
+---
+
+## 登录方式
 
 | 端 | 账号 | 密码 / 验证码 |
 |---|---|---|
-| C 端 | 任意 11 位手机号 | 验证码固定 **123456** |
-| MIS 端 | 任意(默认 admin) | 任意密码(默认 123456) |
-
-> ⚠️ **Mock 模式下 5173 和 5174 各自独立**,两端的购物车/订单不互通。
-> 这是正常的:接上真实后端后,两端共用同一个 MySQL。
+| 客户端 | 任意 11 位手机号 | 验证码固定 `123456`（开发模式回显） |
+| 管理端 | `admin` | `123456` |
 
 ---
 
-## 二、Mock ↔ 真实后端的切换开关
+## 功能模块
 
-**每个前端只有一个地方要改**:
-
-```js
-// kangjian-cloud-web-c/src/utils/request.js
-// kangjian-cloud-web-mis/src/utils/request.js
-export const USE_MOCK = true      // ← 改成 false 就走真实后端
-```
-
-| USE_MOCK | 行为 |
+| 模块 | 内容 |
 |---|---|
-| `true`(默认) | 走 `src/mock/`,不需要后端,页面所有交互都能点 |
-| `false` | 走 `axios` → `/api/**` → Vite 代理到 `http://127.0.0.1:8080` |
+| 认证 | 手机号验证码登录、管理端密码登录、JWT 签发与校验、登录失败锁定 |
+| 客户 | 个人档案、家庭成员、资料修改 |
+| 商品 | 套餐（分类 / 分组 / 项目三层结构）、门店、排班、优惠券 |
+| 购物车 | 加购、改数量、删除 |
+| 订单 | 下单（幂等）、取消、超时自动关闭、退款 |
+| 支付 | 支付宝沙箱、Mock 渠道、支付回调、主动查单 |
+| 预约 | 创建、改约、取消、重复预约校验 |
+| 签到 | 到店签到、叫号、完成 |
+| 报告 | 报告列表、详情、下载 |
+| 后台 | 通用 CRUD（18 个业务域）、RBAC、字典、操作日志、审计日志 |
 
 ---
 
-## 三、后端约定(照着写 Controller 就行)
+## 接口约定
 
-### 3.1 统一返回
+统一返回体：
 
 ```json
-{ "code": 200, "msg": "success", "data": { } }
+{ "code": 200, "msg": "success", "data": {} }
 ```
 
-前端 `request.js` 已经把外壳拆掉了,页面直接拿 `data`。
-错误码约定:`200` 成功 / `400` 参数错误 / `401` 未登录 / `403` 无权限 / `404` 不存在 / `500` 服务异常。
-
-### 3.2 分页返回
+分页返回：
 
 ```json
-{ "code": 200, "data": { "total": 42, "list": [ ] } }
+{ "code": 200, "data": { "total": 42, "list": [] } }
 ```
 
-### 3.3 认证
+错误码：`200` 成功 / `400` 参数错误 / `401` 未登录 / `403` 无权限 / `404` 不存在 / `500` 服务异常。
 
-- 请求头:`Authorization: Bearer <token>`
-- C 端 token 存 `localStorage.kj_c_token`,MIS 端存 `localStorage.kj_m_token`(**双端 token 隔离**)
+认证请求头：`Authorization: Bearer <token>`
+
+路径前缀：客户端 `/api/c/**`，管理端 `/api/admin/**`
 
 ---
 
-## 四、C 端页面 ↔ 后端接口对照表
+## 已知限制
 
-| 页面 | 路由文件 | 后端接口 |
-|---|---|---|
-| 登录 | `views/Login.vue` | `POST /api/c/auth/sms`、`POST /api/c/auth/login` |
-| 首页 | `views/Home.vue` | `GET /api/c/packages` |
-| 套餐列表 | `views/PackageList.vue` | `GET /api/c/packages?category&keyword&sortBy`、`GET /api/c/categories` |
-| 套餐详情 | `views/PackageDetail.vue` | `GET /api/c/packages/{id}`(返回 groups/items 三层) |
-| 购物车 | `views/Cart.vue` | `GET /api/c/cart`、`PUT /api/c/cart/{id}`、`DELETE /api/c/cart/{id}` |
-| 确认订单 | `views/Checkout.vue` | `GET /api/c/stores`、`GET /api/c/schedules`、`GET /api/c/coupons`、`POST /api/c/orders` |
-| 模拟支付 | `views/Pay.vue` | `GET /api/c/orders/{orderNo}`、`POST /api/c/pay/{orderNo}` |
-| 订单列表 | `views/OrderList.vue` | `GET /api/c/orders?status`、`POST /api/c/appointments` |
-| 订单详情 | `views/OrderDetail.vue` | `GET /api/c/orders/{orderNo}` |
-| 我的预约 | `views/AppointmentList.vue` | `GET /api/c/appointments` |
-| 预约详情 | `views/AppointmentDetail.vue` | `GET /api/c/appointments/{id}`(+ 改约/取消) |
-| 我的报告 | `views/ReportList.vue` | `GET /api/c/reports`、`GET /api/c/reports/{id}/download` |
-| 报告详情 | `views/ReportDetail.vue` | `GET /api/c/reports/{id}` |
-| 个人中心 | `views/Profile.vue` | `GET /api/c/profile`、`PUT /api/c/profile` |
-| 家庭成员 | `views/Family.vue` | `GET/POST /api/c/family`、`DELETE /api/c/family/{id}` |
-
-## 五、MIS 端页面 ↔ 后端接口对照表
-
-### 5.1 通用 CRUD(20 张表共用一套)
-
-前端 `src/api/crud.js` 用 `domain` 参数区分业务域:
-
-```
-GET    /api/admin/{domain}?page&size&keyword&status   → { total, list }
-GET    /api/admin/{domain}/{id}
-POST   /api/admin/{domain}
-PUT    /api/admin/{domain}/{id}
-DELETE /api/admin/{domain}/{id}
-```
-
-| domain | 对应页面 | 对应表 |
-|---|---|---|
-| `package` | 套餐管理 | `pms_package` |
-| `category` | 分类管理 | `pms_category` |
-| `store` | 门店管理 | `pms_store` |
-| `schedule` | 排期管理 | `pms_schedule` |
-| `appointment` | 预约管理 | `app_appointment` |
-| `checkin` | 签到接待 | `app_checkin` |
-| `report` | 报告中心 | `app_report` |
-| `customer` | 客户档案 | `cus_customer` |
-| `coupon` | 优惠券 | `mkt_coupon` |
-| `activity` | 活动管理 | `mkt_activity` |
-| `rule` | 定价规则 | `mkt_rule` |
-| `user` | 员工管理 | `sys_user` |
-| `role` | 角色管理 | `sys_role` |
-| `menu` | 菜单管理 | `sys_menu` |
-| `dict` | 字典管理 | `sys_dict_type` |
-| `dept` | 部门管理 | `sys_dept` |
-| `log` | 操作日志(只读) | `sys_oper_log` |
-| `audit` | 审计日志(只读) | `sys_audit_log` |
-
-### 5.2 特殊接口
-
-| 页面 | 接口 |
-|---|---|
-| 登录 | `POST /api/admin/auth/login` |
-| 工作台 | `GET /api/admin/dashboard` |
-| 数据看板 | `GET /api/admin/stats/overview`、`GET /api/admin/stats/detail` |
-| 叫号大屏 | `GET /api/admin/queue`、`POST /api/admin/queue/call`、`POST /api/admin/queue/finish` |
-| 医生工作站 | `GET /api/admin/exam/current`、`PUT /api/admin/exam/current` |
-| 签到核销 | `POST /api/admin/checkin`(`{ checkinCode }`,成功返回 `queueNo`) |
-| 报告重试 | `POST /api/admin/report/{id}/retry` |
+- 支付宝使用沙箱环境，回调地址需要公网可达（本地联调可用内网穿透，或依赖主动查单）
+- 未做压测，没有性能数据
+- 单元测试尚未补齐
 
 ---
 
-## 六、当前完成度
+## License
 
-| 部分 | 状态 |
-|---|---|
-| 40 张表 DDL | ✅ `src/main/resources/db/migration/V1__init.sql` |
-| C 端 15 个页面 | ✅ 全部完成,`npm run build` 通过 |
-| MIS 端 25 个页面 | ✅ 全部完成 |
-| Mock 数据 + 通用 CRUD | ✅ 两端都能脱离后端完整演示 |
-| 后端 Spring Boot 工程 | ⏳ 待建 |
-
-## 七、开发提示
-
-1. **改前端只需要看 `src/api/*.js`** —— 接口路径都在那里,和后端对齐即可
-2. **Mock 逻辑在 `src/mock/index.js`** —— 每加一个后端接口,先在那里加一条对应规则,前端可以先行开发
-3. **两端共用同一个后端** —— C 端前缀 `/api/c/**`,MIS 端前缀 `/api/admin/**`
-4. 报告文件走 `/files/**`(Nginx/Vite 都已配代理)
+MIT
