@@ -7,7 +7,7 @@ import org.springframework.util.StringUtils;
  *
  * ★ P1-11:原来有两个阈值不一样的脱敏函数 ——
  *   ProfileService.maskEmail 在 at <= 1 时【原样返回明文】(a@qq.com 直接泄露),
- *   SmsCodeService.mask 用的是 at <= 2。现在统一成本类,短邮箱不再返回明文。
+ *   EmailCodeService.mask 用的是 at <= 2。现在统一成本类,短邮箱不再返回明文。
  * ★ 脱敏是"少显示",不是"截断":任何输入都不会原样返回。
  */
 public final class MaskUtil {

@@ -20,19 +20,21 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 验证码服务(Redis 版,生产化)。
- *   sms:code:{target}      验证码       TTL = kj.sms.ttl-seconds
- *   sms:attempts:{target}  错误次数     TTL 同验证码
- *   sms:cooldown:{target}  发送限频     TTL = kj.sms.cooldown-seconds
- *   sms:verified:{target}  验证通行证   TTL = 10 分钟(验证码正确后发放,见 P1-17)
+ * 邮箱验证码服务(Redis 版,生产化)。
+ *   email-code:code:{email}      验证码       TTL = kj.email-code.ttl-seconds
+ *   email-code:attempts:{email}  错误次数     TTL 同验证码
+ *   email-code:cooldown:{email}  发送限频     TTL = kj.email-code.cooldown-seconds
+ *   email-code:verified:{email}  验证通行证   TTL = 10 分钟(验证码正确后发放,见 P1-17)
  *
  * 校验用 Lua 保证"取码-计数-比对-消费"原子,杜绝并发重放。
  * 邮件发给【用户自己填写的邮箱】。
+ *
+ * 注:本类原名 SmsCodeService,早期计划走短信通道,后改为邮件通道;现名与实现一致。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class SmsCodeService {
+public class EmailCodeService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -65,13 +67,13 @@ public class SmsCodeService {
     private final MailService mailService;
     private final Environment environment;
 
-    @Value("${kj.sms.ttl-seconds:300}")
+    @Value("${kj.email-code.ttl-seconds:300}")
     private long ttlSeconds;
 
-    @Value("${kj.sms.cooldown-seconds:60}")
+    @Value("${kj.email-code.cooldown-seconds:60}")
     private long cooldownSeconds;
 
-    @Value("${kj.sms.max-attempts:5}")
+    @Value("${kj.email-code.max-attempts:5}")
     private int maxAttempts;
 
     @Value("${spring.mail.username:}")
@@ -84,10 +86,10 @@ public class SmsCodeService {
         }
     }
 
-    private static String codeKey(String t)     { return "sms:code:" + t; }//验证码
-    private static String attemptsKey(String t) { return "sms:attempts:" + t; }//错误次数
-    private static String cooldownKey(String t) { return "sms:cooldown:" + t; }//发送限频
-    private static String verifiedKey(String t) { return "sms:verified:" + t; }//验证通行证
+    private static String codeKey(String t)     { return "email-code:code:" + t; }//验证码
+    private static String attemptsKey(String t) { return "email-code:attempts:" + t; }//错误次数
+    private static String cooldownKey(String t) { return "email-code:cooldown:" + t; }//发送限频
+    private static String verifiedKey(String t) { return "email-code:verified:" + t; }//验证通行证
 
     /**
      * 验证通行证有效期。

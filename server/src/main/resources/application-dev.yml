@@ -15,6 +15,6 @@ springdoc:
     enabled: true
 
 kj:
-  sms:
+  email-code:
     # 开发期允许接口回显验证码(前端可自动填入);生产必须 false
     return-mock-code: true

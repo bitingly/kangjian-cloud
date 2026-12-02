@@ -137,7 +137,7 @@ export const USE_MOCK = true   // true 不依赖后端；false 走后端接口
 | 客户端 · 注册 | 用户名 + 邮箱 | 邮箱验证码 + 密码 |
 | 管理端 | `admin` | `123456` |
 
-客户端注册时验证码发到邮箱，5 分钟有效。开发环境未配置 SMTP 时验证码直接在接口响应里返回（`kj.sms.return-mock-code=true`），不会真的发信。
+客户端注册时验证码发到邮箱，5 分钟有效。开发环境未配置 SMTP 时验证码直接在接口响应里返回（`kj.email-code.return-mock-code=true`），不会真的发信。
 
 ---
 
