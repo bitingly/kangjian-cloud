@@ -6,7 +6,6 @@ import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
 import com.kangjian.cloud.checkin.entity.CheckinEntity;
 import com.kangjian.cloud.checkin.mapper.CheckinMapper;
 import com.kangjian.cloud.common.exception.BizException;
-import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,7 +25,7 @@ import java.util.stream.Collectors;
  * 到店签到。
  * <p>
  * 业务规则:
- * 1. 只能签本人的预约,状态必须是 1(待体检) 或 3(已改约);
+ * 1. 只由门店前台核销,不支持用户自助签到,状态必须是 1(待体检) 或 3(已改约);
  * 2. 只能在预约日期当天签到;
  * 3. 一次预约只能签一次,由 uk_checkin_appt 兜底;
  * 4. 排队号按 (store_id, checkin_date) 独立计数,格式 A001。
@@ -51,29 +50,17 @@ public class CheckinService {
     private final AppointmentMapper appointmentMapper;
     private final CheckinMapper checkinMapper;
 
-    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
-    public CheckinEntity checkin(Long appointmentId) {
-        return doCheckin(appointmentId, UserContext.getUserId(), 1, null);
-    }
-
-    /** 管理端核销:不校验预约归属(前台代客签到),签到类型记为 3 手工 */
+    /** 管理端核销:用户端不提供自助签到,签到一律由门店前台核对后提交,签到类型记为 3 手工 */
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public CheckinEntity checkinByAdmin(Long appointmentId, Long operId) {
-        return doCheckin(appointmentId, null, 3, operId);
+        return doCheckin(appointmentId, 3, operId);
     }
 
-    /**
-     * 签到核心流程。
-     * customerId 非空时校验预约归属;管理端传 null 跳过。
-     */
-    private CheckinEntity doCheckin(Long appointmentId, Long customerId, int checkinType, Long operId) {
-        LambdaQueryWrapper<AppointmentEntity> q = new LambdaQueryWrapper<AppointmentEntity>()
-                .eq(AppointmentEntity::getId, appointmentId);
-        if (customerId != null) {
-            q.eq(AppointmentEntity::getCustomerId, customerId);
-        }
-        // 锁预约行。同一张预约的并发签到在这里排队,不会两个都走到 insert
-        AppointmentEntity appt = appointmentMapper.selectOne(q.last("limit 1 for update"));
+    /** 签到核心流程。 */
+    private CheckinEntity doCheckin(Long appointmentId, int checkinType, Long operId) {
+        AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
+                .eq(AppointmentEntity::getId, appointmentId)
+                .last("limit 1 for update"));
         if (appt == null) {
             throw new BizException("预约不存在");
         }
