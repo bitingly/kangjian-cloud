@@ -1,0 +1,38 @@
+# ---------- 依赖 ----------
+node_modules/
+.pnpm-store/
+
+# ---------- 构建产物 ----------
+dist/
+dist-ssr/
+*.local
+
+# ---------- 环境变量(可能含密钥,绝不提交) ----------
+.env
+.env.*
+!.env.example
+
+# ---------- 编辑器 / IDE ----------
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+*.swp
+
+# ---------- 备份文件 ----------
+*.bak
+*.bak2
+*.bak3
+*.bak4
+*.orig
+
+# ---------- 日志 ----------
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ---------- 系统 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
