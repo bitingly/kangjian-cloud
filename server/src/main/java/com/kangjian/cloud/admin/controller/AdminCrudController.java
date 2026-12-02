@@ -37,7 +37,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
-@Tag(name = "MIS-通用CRUD", description = "13 个管理域共用的一套增删改查接口")
+@Tag(name = "MIS-通用CRUD", description = "管理端各业务域共用的一套增删改查接口")
 public class AdminCrudController {
 
     private final AdminCrudRegistry registry;
@@ -45,8 +45,7 @@ public class AdminCrudController {
     @Operation(summary = "列表(分页)")
     @GetMapping("/{domain}")
     public R<RPage<Map<String, Object>>> list(@PathVariable String domain, AdminCrudQuery query) {
-        return R.ok(registry.get(domain)
-                .page(query.getPage(), query.getSize(), query.getKeyword(), query.getStatus()));
+        return R.ok(registry.get(domain).page(query));
     }
 
     @Operation(summary = "详情")

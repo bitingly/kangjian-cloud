@@ -26,10 +26,6 @@ const routes = [
         meta: { title: '签到接待', menu: { group: '体检业务' } } },
       { path: 'queue/screen', name: 'queue-screen', component: () => import('@/views/QueueScreen.vue'),
         meta: { title: '叫号大屏', menu: { group: '体检业务' } } },
-      { path: 'doctor/workbench', name: 'doctor-workbench', component: () => import('@/views/DoctorWorkbench.vue'),
-        meta: { title: '医生工作站', menu: { group: '体检业务' } } },
-      { path: 'report/list', name: 'report-list', component: () => import('@/views/ReportList.vue'),
-        meta: { title: '报告中心', menu: { group: '体检业务' } } },
 
       { path: 'package/list', name: 'package-list', component: () => import('@/views/PackageList.vue'),
         meta: { title: '套餐管理', menu: { group: '商品中心' } } },

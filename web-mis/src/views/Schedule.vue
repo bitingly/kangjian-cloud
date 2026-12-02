@@ -7,8 +7,7 @@
       <div class="kj-filter">
         <el-date-picker v-model="q.date" type="date" value-format="YYYY-MM-DD" placeholder="日期" style="width: 160px" @change="load" />
         <el-select v-model="q.storeName" placeholder="门店" clearable style="width: 170px" @change="load">
-          <el-option label="康检云·裕华店" value="康检云·裕华店" />
-          <el-option label="康检云·长安店" value="康检云·长安店" />
+          <el-option v-for="s in stores" :key="s.id" :label="s.name" :value="s.name" />
         </el-select>
         <el-button type="primary" @click="load">查询</el-button>
         <el-button @click="reset">重置</el-button>
@@ -62,11 +61,14 @@
     <el-dialog v-model="dlg.visible" title="批量放号" width="560px">
       <el-alert type="info" :closable="false" show-icon title="按日期范围 × 时段批量生成号源" style="margin-bottom: 14px" />
       <el-form label-width="110px">
+        <el-form-item label="门店">
+          <el-select v-model="dlg.storeName" style="width: 100%">
+            <el-option v-for="s in stores" :key="s.id" :label="s.name" :value="s.name" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="套餐">
           <el-select v-model="dlg.packageName" style="width: 100%">
-            <el-option label="入职体检套餐 A" value="入职体检套餐 A" />
-            <el-option label="女性关爱套餐" value="女性关爱套餐" />
-            <el-option label="中老年深度套餐" value="中老年深度套餐" />
+            <el-option v-for="p in packages" :key="p.id" :label="p.name" :value="p.name" />
           </el-select>
         </el-form-item>
         <el-form-item label="日期范围">
@@ -98,9 +100,11 @@ import * as crud from '@/api/crud'
 const loading = ref(false)
 const rows = ref([])
 const total = ref(0)
+const stores = ref([])
+const packages = ref([])
 const q = reactive({ page: 1, size: 10, keyword: '', date: '', storeName: '', status: '' })
 const allSlots = ['07:30-08:30', '08:30-09:30', '09:30-10:30', '10:30-11:30']
-const dlg = reactive({ visible: false, loading: false, packageName: '入职体检套餐 A', range: [], slots: [...allSlots], capacity: 10 })
+const dlg = reactive({ visible: false, loading: false, storeName: '', packageName: '', range: [], slots: [...allSlots], capacity: 10 })
 
 async function load() {
   loading.value = true
@@ -130,6 +134,8 @@ async function adjust(row) {
 }
 
 async function onGenerate() {
+  if (!dlg.storeName) return ElMessage.warning('请选择门店')
+  if (!dlg.packageName) return ElMessage.warning('请选择套餐')
   if (!dlg.range?.length) return ElMessage.warning('请选择日期范围')
   dlg.loading = true
   try {
@@ -143,7 +149,7 @@ async function onGenerate() {
     for (const date of days) {
       for (const timeSlot of dlg.slots) {
         await crud.create('schedule', {
-          storeName: '康检云·裕华店',
+          storeName: dlg.storeName,
           packageName: dlg.packageName,
           date,
           timeSlot,
@@ -162,7 +168,18 @@ async function onGenerate() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  load()
+  // 门店/套餐都从后端取,写死会和库里数据对不上,放号直接失败
+  const [storeRes, pkgRes] = await Promise.all([
+    crud.list('store', { page: 1, size: 100 }),
+    crud.list('package', { page: 1, size: 200 }),
+  ])
+  stores.value = storeRes.list || []
+  packages.value = pkgRes.list || []
+  if (!dlg.storeName && stores.value.length) dlg.storeName = stores.value[0].name
+  if (!dlg.packageName && packages.value.length) dlg.packageName = packages.value[0].name
+})
 </script>
 
 <style scoped>

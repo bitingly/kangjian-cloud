@@ -21,10 +21,6 @@
         <div class="kj-stat-label">已签到 / 在检</div>
         <div class="kj-stat-num warn">{{ d.checkedIn }} / {{ d.inExam }}</div>
       </div>
-      <div class="kj-stat">
-        <div class="kj-stat-label">待出报告</div>
-        <div class="kj-stat-num danger">{{ d.pendingReports }}</div>
-      </div>
     </div>
 
     <el-row :gutter="14">
@@ -56,8 +52,7 @@
     <div class="kj-card kj-mt">
       <div class="kj-card-head"><span>今日待办</span></div>
       <div class="kj-card-body">
-        <el-alert type="warning" :closable="false" show-icon title="有 2 份报告生成中,可到「报告中心」重试或查看状态" style="margin-bottom: 10px" />
-        <el-alert type="info" :closable="false" show-icon title="裕华店 08:30-09:30 时段号源已约满(10/10),建议加开时段" style="margin-bottom: 10px" />
+        <el-alert type="info" :closable="false" show-icon title="中心店 08:30-09:30 时段号源已约满(10/10),建议加开时段" style="margin-bottom: 10px" />
         <el-alert type="success" :closable="false" show-icon title="今日已有 9 位客户签到,队列正常" />
       </div>
     </div>
@@ -72,15 +67,13 @@ import { money } from '@/utils/format'
 import { useUserStore } from '@/store/user'
 
 const user = useUserStore()
-const d = ref({ weekDates: [], weekTrend: [], todayOrders: 0, todayAmount: 0, todayAppointments: 0, checkedIn: 0, inExam: 0, pendingReports: 0 })
+const d = ref({ weekDates: [], weekTrend: [], todayOrders: 0, todayAmount: 0, todayAppointments: 0, checkedIn: 0, inExam: 0 })
 const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 
 const quickEntries = [
   { path: '/appointment/list', label: '预约管理', icon: 'Calendar' },
   { path: '/checkin', label: '签到接待', icon: 'Stamp' },
   { path: '/queue/screen', label: '叫号大屏', icon: 'Monitor' },
-  { path: '/doctor/workbench', label: '医生工作站', icon: 'FirstAidKit' },
-  { path: '/report/list', label: '报告中心', icon: 'Document' },
   { path: '/package/list', label: '套餐管理', icon: 'Goods' },
   { path: '/schedule', label: '排期放号', icon: 'AlarmClock' },
   { path: '/stats', label: '数据看板', icon: 'DataLine' },
