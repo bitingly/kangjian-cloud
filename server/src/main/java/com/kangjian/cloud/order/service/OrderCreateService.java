@@ -195,24 +195,15 @@ public class OrderCreateService {
     }
 
     /**
-     * 核销优惠券。
-     *
-     * 老问题:calcDiscount 只校验了"券存在 / 启用 / 满减类型 / 在有效期内 / 够门槛",
-     *         完全没校验【这张券是不是这个用户的】、【这张券用过没有】,
-     *         而全项目也没有任何一行代码把券标记成已核销 →
-     *         一张"满 299 减 50"可以下单 100 次,每次都减 50。
-     *
-     * 现在按 mkt_coupon_user(用户券实例,DDL 里早就建好、以前零引用)核销:
-     *   ① 【原子条件更新】核销:UPDATE ... SET status=1 WHERE coupon_id=? AND customer_id=? AND status=0
-     *      影响行数 > 0 = 拿到券了;并发下只有一个请求能把同一张券从 0 改成 1。
-     *   ② 影响行数 = 0 → 这个用户要么没领过这张券、要么已经用掉了。
-     *      本项目没有领券接口(结算页对所有人展示同一批券),所以这里按【首次使用即领取】补一张,
-     *      领取受两个约束:per_limit(每人限领,默认 1) 和 mkt_coupon 的发行量(received < total)。
-     *   ③ 补发之后再核销一次,仍然是 0 行 → 抛业务异常,整个下单事务回滚。
-     *
-     * 第②步的 INSERT 撞 uk_coupon_customer_seq(同一用户并发用同一张券)时不做重试:
-     *   让 DuplicateKeyException 冒到 GlobalExceptionHandler 变成"操作太快了,请稍后重试",
-     *   订单和券一起回滚 —— 宁可让用户重试,也不能让一张券被用两次。
+     * 核销优惠券,基于 mkt_coupon_user 用户券实例。
+     * <p>
+     * 1. 原子条件更新:UPDATE ... SET status=1 WHERE coupon_id=? AND customer_id=? AND status=0,
+     *    影响行数 > 0 表示核销成功,并发下同一张券只会被改一次;
+     * 2. 影响行数为 0 时按"首次使用即领取"补发一张,受 per_limit 和发行量约束,再核销一次;
+     * 3. 仍为 0 行则抛业务异常,整个下单事务回滚。
+     * <p>
+     * 补发时撞 uk_coupon_customer_seq 不重试,让异常冒到全局处理器:
+     * 宁可让用户重试,也不能让同一张券被用两次。
      */
     private void consumeCoupon(Long couponId, Long customerId, Long orderId) {
         if (couponUserMapper.markUsed(couponId, customerId, orderId) > 0) {

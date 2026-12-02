@@ -9,19 +9,15 @@ import lombok.Data;
 import java.time.LocalDate;
 
 /**
- * 预约单(app_appointment)—— 一次"履约":谁、哪天、去哪家店、查什么套餐。
- *
- * 表里有 deleted 列 → 继承 BaseEntity(逻辑删除),create_time/update_time 也在父类
- * id 必须自己声明 —— BaseEntity 里没有 id
- * exam_date 是 DATE 类型 → 用 LocalDate(不是 LocalDateTime)
- * 唯一索引现状(和 DDL / 迁移保持一致,别再照旧文档写"三道护栏"):
- *     uk_appt_no          预约单号唯一 —— 仍然生效
- *     uk_appt_order_item  已被 V9__drop_uk_appt_order_item.sql 删掉(取消预约后允许同一明细重新预约)
- *     uk_appt_idem        V1 建了 idempotent_key 上的唯一索引,但本类【不映射该列】:
- *                         全项目没有任何地方给 idempotent_key 赋值,列恒为 NULL,索引名存实亡。
- *                         约号的幂等由 AppointmentCreateService 第②步(按 order_id 查有效预约)保证,
- *                         所以这里删掉这个从未被读写的字段;想真用上那道索引要在 CreateService 里赋值,
- *                         那属于功能改动,不在本次清理范围。
+ * 预约单(app_appointment):一次履约 —— 谁、哪天、去哪家店、查什么套餐。
+ * <p>
+ * 表中有 deleted 列,继承 BaseEntity;id 需自行声明;exam_date 为 DATE,用 LocalDate。
+ * <p>
+ * 唯一索引现状:
+ * uk_appt_no          预约单号唯一,生效;
+ * uk_appt_order_item  已在 V9 删除,允许取消预约后同一明细重新预约;
+ * uk_appt_idem        V1 建在 idempotent_key 上,但全项目未给该列赋值,恒为 NULL,索引无实际作用;
+ *                     约号幂等由 AppointmentCreateService 按 order_id 查重保证。
  */
 @Data
 @TableName("app_appointment")
