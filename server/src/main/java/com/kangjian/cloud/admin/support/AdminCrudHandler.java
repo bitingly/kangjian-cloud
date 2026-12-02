@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.kangjian.cloud.admin.dto.AdminCrudQuery;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.common.result.RPage;
 import org.springframework.transaction.annotation.Transactional;
@@ -109,6 +110,14 @@ public abstract class AdminCrudHandler<E> {
         return false;
     }
 
+    /** 列表附加过滤条件(子类按业务覆盖,如只查当天、只查有效记录) */
+    protected void applyFilter(QueryWrapper<E> wrapper) {
+    }
+
+    /** 前端额外查询参数(date / storeName)的过滤入口,基础四个参数之外的都在这里落 */
+    protected void applyExtraFilter(QueryWrapper<E> wrapper, AdminCrudQuery query) {
+    }
+
     /** 默认排序:新数据在前 */
     protected void applyOrder(QueryWrapper<E> wrapper) {
         wrapper.orderByDesc("id");
@@ -129,12 +138,27 @@ public abstract class AdminCrudHandler<E> {
 
     /** 列表:真分页(IPage 的 total),关键字模糊 + status 中文过滤 */
     public RPage<Map<String, Object>> page(Integer page, Integer size, String keyword, String status) {
+        return page(page, size, keyword, status, null);
+    }
+
+    /** 带扩展条件的列表:预约 / 排期要按日期、门店过滤,这两个参数不在基础签名里 */
+    public RPage<Map<String, Object>> page(AdminCrudQuery query) {
+        AdminCrudQuery q = query == null ? new AdminCrudQuery() : query;
+        return page(q.getPage(), q.getSize(), q.getKeyword(), q.getStatus(), q);
+    }
+
+    private RPage<Map<String, Object>> page(Integer page, Integer size, String keyword,
+                                            String status, AdminCrudQuery query) {
         long current = (page == null || page < 1) ? 1L : page;
         long limit = (size == null || size < 1) ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
 
         QueryWrapper<E> wrapper = new QueryWrapper<>();
         applyKeyword(wrapper, keyword);
         applyStatusFilter(wrapper, status);
+        applyFilter(wrapper);
+        if (query != null) {
+            applyExtraFilter(wrapper, query);
+        }
         applyOrder(wrapper);
 
         Page<E> mpPage = new Page<>(current, limit);

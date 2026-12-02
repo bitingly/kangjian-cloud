@@ -7,8 +7,7 @@
       <div class="kj-filter">
         <el-date-picker v-model="q.date" type="date" value-format="YYYY-MM-DD" placeholder="预约日期" style="width: 160px" @change="load" />
         <el-select v-model="q.storeName" placeholder="门店" clearable style="width: 170px" @change="load">
-          <el-option label="康检云·裕华店" value="康检云·裕华店" />
-          <el-option label="康检云·长安店" value="康检云·长安店" />
+          <el-option v-for="s in stores" :key="s.id" :label="s.name" :value="s.name" />
         </el-select>
         <el-select v-model="q.status" placeholder="状态" clearable style="width: 130px" @change="load">
           <el-option v-for="s in ['待签到', '已签到', '已完成', '已取消']" :key="s" :label="s" :value="s" />
@@ -65,6 +64,7 @@ import { maskPhone, statusType } from '@/utils/format'
 const loading = ref(false)
 const rows = ref([])
 const total = ref(0)
+const stores = ref([])
 const q = reactive({ page: 1, size: 10, keyword: '', status: '', date: '', storeName: '' })
 
 async function load() {
@@ -89,5 +89,10 @@ async function onCheckin(row) {
   load()
 }
 
-onMounted(load)
+onMounted(async () => {
+  load()
+  // 门店下拉必须来自真实数据,写死的名字一旦和库里不一致,按门店筛选永远是空
+  const res = await crud.list('store', { page: 1, size: 100 })
+  stores.value = res.list || []
+})
 </script>

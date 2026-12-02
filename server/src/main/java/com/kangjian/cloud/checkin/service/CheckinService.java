@@ -53,13 +53,27 @@ public class CheckinService {
 
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public CheckinEntity checkin(Long appointmentId) {
-        Long customerId = UserContext.getUserId();
+        return doCheckin(appointmentId, UserContext.getUserId(), 1, null);
+    }
 
+    /** 管理端核销:不校验预约归属(前台代客签到),签到类型记为 3 手工 */
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public CheckinEntity checkinByAdmin(Long appointmentId, Long operId) {
+        return doCheckin(appointmentId, null, 3, operId);
+    }
+
+    /**
+     * 签到核心流程。
+     * customerId 非空时校验预约归属;管理端传 null 跳过。
+     */
+    private CheckinEntity doCheckin(Long appointmentId, Long customerId, int checkinType, Long operId) {
+        LambdaQueryWrapper<AppointmentEntity> q = new LambdaQueryWrapper<AppointmentEntity>()
+                .eq(AppointmentEntity::getId, appointmentId);
+        if (customerId != null) {
+            q.eq(AppointmentEntity::getCustomerId, customerId);
+        }
         // 锁预约行。同一张预约的并发签到在这里排队,不会两个都走到 insert
-        AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
-                .eq(AppointmentEntity::getId, appointmentId)
-                .eq(AppointmentEntity::getCustomerId, customerId)
-                .last("limit 1 for update"));
+        AppointmentEntity appt = appointmentMapper.selectOne(q.last("limit 1 for update"));
         if (appt == null) {
             throw new BizException("预约不存在");
         }
@@ -88,8 +102,10 @@ public class CheckinService {
             c.setStoreId(appt.getStoreId());
             c.setCheckinDate(today);
             c.setCheckinTime(LocalDateTime.now());
-            c.setCheckinType(1);                                   // 1 扫码
+            c.setCheckinType(checkinType);
             c.setQueueNo(formatQueueNo(baseSeq + attempt));
+            c.setQueueStatus(0);
+            c.setOperId(operId);
             try {
                 checkinMapper.insert(c);
                 log.info("[签到] 成功 apptNo={} member={} storeId={} queueNo={}",

@@ -25,4 +25,10 @@ public class AdminCrudQuery {
 
     @Schema(description = "状态,中文,如 启用 / 停用", example = "启用")
     private String status;
+
+    @Schema(description = "业务日期 yyyy-MM-dd(预约、排期按 exam_date 过滤)")
+    private String date;
+
+    @Schema(description = "门店名称(下拉传中文名,由各 domain 翻译成 store_id)")
+    private String storeName;
 }

@@ -41,6 +41,12 @@ public class CheckinEntity {
     /** 排队号 A012 */
     private String queueNo;
 
+    /** 队列状态:0 等待 1 已叫号 2 检查中 3 已完成 */
+    private Integer queueStatus;
+
+    /** 叫号时间 */
+    private LocalDateTime callTime;
+
     private Long operId;
 
     private String remark;
