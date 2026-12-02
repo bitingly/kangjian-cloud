@@ -33,6 +33,12 @@ public class StoreEntity extends BaseEntity {
     /** 联系电话 */
     private String phone;
 
+    /**
+     * 日容量(每日可接待人数)。V16__restore_mkt_activity_rule_and_admin_columns.sql 新增的列:
+     * MIS 门店页的"日容量"用它,C 端 StoreVo 不暴露,不受影响。
+     */
+    private Integer capacity;
+
     /** 营业时间,如 08:00-17:00 */
     private String businessHours;
 

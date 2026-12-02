@@ -26,6 +26,12 @@ public class CategoryEntity extends BaseEntity {
     /** 分类名称,如"入职体检" */
     private String name;
 
+    /**
+     * 分类编码(如 CAT001)。V16__restore_mkt_activity_rule_and_admin_columns.sql 新增的列:
+     * MIS 分类页要展示/编辑它,C 端 CategoryVo 不暴露,不受影响。
+     */
+    private String code;
+
     /** 排序值,越小越靠前 */
     private Integer sort;
 

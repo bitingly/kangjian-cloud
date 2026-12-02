@@ -9,10 +9,23 @@ import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.io.IOException;
 
-/** 登录拦截器:只拦 /api/**,放行清单在 WebMvcConfig 里配 */
+/**
+ * 登录拦截器:只拦 /api/** ,放行清单在 WebMvcConfig 里配。
+ *
+ * <p>★ MIS 管理端(/api/admin/**)额外要求 token 里的 role 必须是 admin:
+ * C 端用户拿 customer token 打管理接口会 403(而不是 401),不会被当成"登录过期"。
+ * 登录接口 /api/admin/auth/login 在 WebMvcConfig 里放行,根本不进这个方法。
+ * C 端 /api/c/** 的行为不变(admin token 打 C 端接口仍然放行,和改造前一样)。
+ */
 @Component
 @RequiredArgsConstructor
 public class AuthInterceptor implements HandlerInterceptor {
+
+    /** MIS 管理端接口前缀 */
+    private static final String ADMIN_API_PREFIX = "/api/admin/";
+
+    /** MIS 管理端要求的角色(AdminAuthController.login → AuthService.adminLogin 签发的就是 admin) */
+    private static final String ADMIN_ROLE = "admin";
 
     private final JwtUtil jwtUtil;
 
@@ -36,8 +49,15 @@ public class AuthInterceptor implements HandlerInterceptor {
             return unauthorized(response);
         }
 
-        // ⑤ 成功:记到 ThreadLocal,放行
-        UserContext.set(jwtUtil.getUserId(claims), jwtUtil.getRole(claims));
+        // ⑤ 成功:记到 ThreadLocal
+        Long userId = jwtUtil.getUserId(claims);
+        String role = jwtUtil.getRole(claims);
+        UserContext.set(userId, role);
+
+        // ⑥ MIS 管理端:必须 role = admin(C 端 customer token 不能用管理接口)
+        if (isAdminApi(request) && !ADMIN_ROLE.equals(role)) {
+            return forbidden(response);
+        }
         return true;
     }
 
@@ -48,11 +68,24 @@ public class AuthInterceptor implements HandlerInterceptor {
         UserContext.clear();
     }
 
+    private boolean isAdminApi(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith(ADMIN_API_PREFIX);
+    }
+
     /** 直接写 401:格式和 R 一致,前端 request.js 会自动跳登录 */
     private boolean unauthorized(HttpServletResponse response) throws IOException {
         response.setStatus(200);        // ★ 业务失败也是 HTTP 200(前端按 code 判断)
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write("{\"code\":401,\"msg\":\"登录已过期,请重新登录\",\"data\":null}");
+        return false;
+    }
+
+    /** 已登录但角色不够:403 —— 前端只会弹提示,不会把人踢回登录页 */
+    private boolean forbidden(HttpServletResponse response) throws IOException {
+        response.setStatus(200);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"code\":403,\"msg\":\"没有管理员权限\",\"data\":null}");
         return false;
     }
 }
