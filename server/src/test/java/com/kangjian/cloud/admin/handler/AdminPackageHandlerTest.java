@@ -1,0 +1,179 @@
+package com.kangjian.cloud.admin.handler;
+
+import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.product.category.mapper.CategoryMapper;
+import com.kangjian.cloud.product.pkg.entity.PackageEntity;
+import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+/**
+ * 套餐检查组结构的保存逻辑。
+ *
+ * 只测编排(该建几组、几项、空组跳过、超限拦截、不传 groups 不动结构),
+ * 具体 SQL 是否合法在 MySQL 上单独验过,这里不重复造数据库。
+ */
+@ExtendWith(MockitoExtension.class)
+class AdminPackageHandlerTest {
+
+    @Mock
+    private PackageMapper packageMapper;
+
+    @Mock
+    private CategoryMapper categoryMapper;
+
+    @InjectMocks
+    private AdminPackageHandler handler;
+
+    private PackageEntity pkg(Long id) {
+        PackageEntity e = new PackageEntity();
+        e.setId(id);
+        return e;
+    }
+
+    /** 造一个前端提交结构:{name, items:[{name, note}]} */
+    private static Map<String, Object> group(String name, String... itemNames) {
+        Map<String, Object> g = new LinkedHashMap<>();
+        g.put("name", name);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (String n : itemNames) {
+            Map<String, Object> it = new LinkedHashMap<>();
+            it.put("name", n);
+            it.put("note", "");
+            items.add(it);
+        }
+        g.put("items", items);
+        return g;
+    }
+
+    private static Map<String, Object> body(List<Map<String, Object>> groups) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("name", "测试套餐");
+        dto.put("groups", groups);
+        return dto;
+    }
+
+    @Test
+    @DisplayName("两组三项:建 2 个组、2 条套餐关联、3 个检查项")
+    void createStructure() {
+        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of());
+        given(packageMapper.lastInsertId()).willReturn(11L, 12L);
+
+        Map<String, Object> dto = body(List.of(
+                group("一般检查", "身高体重", "血压"),
+                group("化验检查", "血常规")
+        ));
+
+        handler.afterInsert(pkg(7L), dto);
+
+        verify(packageMapper, times(2)).insertGroup(anyString(), anyString(), anyInt());
+        verify(packageMapper, times(2)).insertPackageGroup(eq(7L), anyLong(), anyInt());
+        verify(packageMapper, times(3)).insertItem(anyLong(), anyString(), anyString(), anyString(), anyInt());
+        // 新建场景没有旧组,不该走到删除
+        verify(packageMapper, never()).deleteItemsByGroupIds(anyList());
+    }
+
+    @Test
+    @DisplayName("没有检查项的组不落库")
+    void skipEmptyGroup() {
+        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of());
+        given(packageMapper.lastInsertId()).willReturn(21L);
+
+        Map<String, Object> dto = body(List.of(
+                group("空组"),
+                group("一般检查", "身高体重")
+        ));
+
+        handler.afterInsert(pkg(8L), dto);
+
+        verify(packageMapper, times(1)).insertGroup(anyString(), anyString(), anyInt());
+        verify(packageMapper, times(1)).insertItem(anyLong(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("只改基本信息不传 groups 时不动结构")
+    void keepStructureWhenGroupsMissing() {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("name", "只改名字");
+
+        handler.afterUpdate(pkg(9L), dto);
+
+        verify(packageMapper, never()).selectPackageGroupIds(anyLong());
+        verify(packageMapper, never()).deletePackageGroupLinks(anyLong());
+        verify(packageMapper, never()).insertGroup(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("组数超过上限直接拒绝,不写库")
+    void rejectTooManyGroups() {
+        List<Map<String, Object>> groups = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            groups.add(group("组" + i, "项" + i));
+        }
+
+        assertThatThrownBy(() -> handler.afterInsert(pkg(10L), body(groups)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("最多");
+
+        verify(packageMapper, never()).insertGroup(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("更新时只删自己的专属组,共享组只解除关联")
+    void deleteOnlyOwnedGroups() {
+        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of(101L, 102L, 103L));
+
+        GroupCodeVo owned1 = new GroupCodeVo();
+        owned1.setId(101L);
+        owned1.setCode("PKG5_G1");
+        GroupCodeVo shared = new GroupCodeVo();
+        shared.setId(102L);
+        shared.setCode("GENERAL");          // 种子数据里的公共组,别的套餐还在用
+        GroupCodeVo owned2 = new GroupCodeVo();
+        owned2.setId(103L);
+        owned2.setCode("PKG5_G2");
+
+        given(packageMapper.selectGroupCodes(anyList())).willReturn(List.of(owned1, shared, owned2));
+        given(packageMapper.lastInsertId()).willReturn(201L);
+
+        handler.afterUpdate(pkg(5L), body(List.of(group("一般检查", "身高体重"))));
+
+        // 只删 101 / 103,公共组 102 不删
+        verify(packageMapper).deleteItemsByGroupIds(List.of(101L, 103L));
+        verify(packageMapper).deleteGroupsByIds(List.of(101L, 103L));
+        verify(packageMapper).deletePackageGroupLinks(5L);
+        verify(packageMapper, never()).deleteGroupsByIds(List.of(102L));
+    }
+
+    @Test
+    @DisplayName("检查项名称超长直接报错,不静默截断")
+    void rejectTooLongItemName() {
+        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of());
+        String longName = "项".repeat(101);
+
+        assertThatThrownBy(() -> handler.afterInsert(pkg(11L), body(List.of(group("组", longName)))))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("检查项名称");
+    }
+}
