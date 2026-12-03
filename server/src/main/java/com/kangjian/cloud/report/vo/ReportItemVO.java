@@ -6,7 +6,12 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** 报告检查项(前端列:name / result / abnormal / suggestion) */
+/**
+ * 报告检查项。
+ * <p>
+ * 已停用:报告内容以管理端上传的 PDF 原件为准,系统不再生成检查项结果,
+ * 本 VO 仅作为 {@link ReportDetailVO} 里 items 字段的类型保留(该字段恒为空列表)。
+ */
 @Data
 @Builder
 @NoArgsConstructor

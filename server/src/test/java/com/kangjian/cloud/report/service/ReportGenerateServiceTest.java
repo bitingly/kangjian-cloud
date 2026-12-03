@@ -10,8 +10,6 @@ import com.kangjian.cloud.exam.mapper.ExamRecordMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.report.entity.ReportEntity;
-import com.kangjian.cloud.report.entity.ReportItemEntity;
-import com.kangjian.cloud.report.mapper.ReportItemMapper;
 import com.kangjian.cloud.report.mapper.ReportMapper;
 import com.kangjian.cloud.report.support.ReportValueFactory;
 import org.junit.jupiter.api.DisplayName;
@@ -38,7 +36,11 @@ import static org.mockito.Mockito.verify;
  * 「完成体检 → 生成报告」的编排逻辑。
  * <p>
  * 只测该做/不该做的判断:没签到拒绝、没检查项拒绝、已出过报告直接返回、
- * 正常路径下明细条数与预约状态回写。结果值本身由 ReportValueFactory 的用例覆盖。
+ * 正常路径只建报告记录并回写预约状态。<b>不再生成报告明细(app_report_item)</b>,
+ * 报告内容以管理端上传的 PDF 原件为准。
+ * <p>
+ * 末尾一组用例覆盖 {@link ReportValueFactory} —— 该类已停用、不参与报告生成,
+ * 用例保留只为防止这段休眠代码被改坏或误接回链路。
  */
 @ExtendWith(MockitoExtension.class)
 class ReportGenerateServiceTest {
@@ -47,7 +49,6 @@ class ReportGenerateServiceTest {
     @Mock private CheckinMapper checkinMapper;
     @Mock private PackageMapper packageMapper;
     @Mock private ReportMapper reportMapper;
-    @Mock private ReportItemMapper reportItemMapper;
     @Mock private ExamRecordMapper examRecordMapper;
 
     @InjectMocks private ReportGenerateService service;
@@ -72,7 +73,7 @@ class ReportGenerateServiceTest {
     }
 
     @Test
-    @DisplayName("正常路径:生成报告 + 明细 + 回写预约/排队状态")
+    @DisplayName("正常路径:生成报告记录 + 回写预约/排队状态,不写任何报告明细")
     void generate_success() {
         given(appointmentMapper.selectById(100L)).willReturn(appt());
         given(reportMapper.selectOne(any())).willReturn(null);
@@ -90,14 +91,8 @@ class ReportGenerateServiceTest {
         ReportGenerateService.GenerateResult r = service.generate(100L, 1L);
 
         assertThat(r.reportNo()).isEqualTo("RPT20261202001");
-        assertThat(r.itemCount()).isEqualTo(3);
+        assertThat(r.reportId()).isEqualTo(99L);
         assertThat(r.alreadyExisted()).isFalse();
-
-        // 三行明细,且序号从 1 连续
-        ArgumentCaptor<ReportItemEntity> captor = ArgumentCaptor.forClass(ReportItemEntity.class);
-        verify(reportItemMapper, org.mockito.Mockito.times(3)).insert(captor.capture());
-        assertThat(captor.getAllValues()).extracting(ReportItemEntity::getSort).containsExactly(1, 2, 3);
-        assertThat(captor.getAllValues()).extracting(ReportItemEntity::getReportId).containsOnly(99L);
 
         // 预约置为已完成
         ArgumentCaptor<AppointmentEntity> apptCaptor = ArgumentCaptor.forClass(AppointmentEntity.class);
@@ -116,14 +111,12 @@ class ReportGenerateServiceTest {
         existed.setId(77L);
         existed.setReportNo("RPT20261202001");
         given(reportMapper.selectOne(any())).willReturn(existed);
-        given(reportItemMapper.selectCount(any())).willReturn(4L);
 
         ReportGenerateService.GenerateResult r = service.generate(100L, 1L);
 
         assertThat(r.alreadyExisted()).isTrue();
         assertThat(r.reportId()).isEqualTo(77L);
         verify(reportMapper, never()).insert(any(ReportEntity.class));
-        verify(reportItemMapper, never()).insert(any(ReportItemEntity.class));
         verify(appointmentMapper, never()).updateById(any(AppointmentEntity.class));
     }
 
@@ -164,7 +157,7 @@ class ReportGenerateServiceTest {
                 .hasMessageContaining("预约不存在");
     }
 
-    /* ==================== 结果值生成 ==================== */
+    /* ==================== 结果值生成(已停用,不参与报告生成) ==================== */
 
     @Test
     @DisplayName("血压按收缩压/舒张压格式输出")

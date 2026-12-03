@@ -7,11 +7,8 @@ import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.report.entity.ReportEntity;
-import com.kangjian.cloud.report.entity.ReportItemEntity;
-import com.kangjian.cloud.report.mapper.ReportItemMapper;
 import com.kangjian.cloud.report.mapper.ReportMapper;
 import com.kangjian.cloud.report.vo.ReportDetailVO;
-import com.kangjian.cloud.report.vo.ReportItemVO;
 import com.kangjian.cloud.report.vo.ReportVO;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +30,6 @@ import java.util.stream.Collectors;
 public class ReportQueryService {
 
     private final ReportMapper reportMapper;
-    private final ReportItemMapper reportItemMapper;
     private final AppointmentMapper appointmentMapper;
     private final PackageMapper packageMapper;
 
@@ -107,12 +103,8 @@ public class ReportQueryService {
             packageName = pkg == null ? null : pkg.getName();
         }
 
-        List<ReportItemVO> items = reportItemMapper.selectList(new LambdaQueryWrapper<ReportItemEntity>()
-                        .eq(ReportItemEntity::getReportId, r.getId())
-                        .orderByAsc(ReportItemEntity::getSort)
-                        .orderByAsc(ReportItemEntity::getId))
-                .stream().map(ReportQueryService::toItemVO).toList();
-
+        // 报告明细已改由管理端上传的 PDF 原件承载,系统不再生成/返回检查项;
+        // items 字段保留但恒为空列表,避免前端或其它调用方拿到 null 崩掉。
         return ReportDetailVO.builder()
                 .id(r.getId())
                 .reportNo(r.getReportNo())
@@ -123,7 +115,7 @@ public class ReportQueryService {
                 .statusCode(r.getStatus())
                 .fileName(fileName(r))
                 .generatedTime(r.getGeneratedTime() == null ? null : r.getGeneratedTime().toString())
-                .items(items)
+                .items(Collections.emptyList())
                 .build();
     }
 
@@ -151,24 +143,6 @@ public class ReportQueryService {
                 .statusCode(r.getStatus())
                 .fileName(fileName(r))
                 .generatedTime(r.getGeneratedTime() == null ? null : r.getGeneratedTime().toString())
-                .build();
-    }
-
-    private static ReportItemVO toItemVO(ReportItemEntity i) {
-        boolean abnormal = i.getAbnormalFlag() != null && i.getAbnormalFlag() != 0;
-        String result = i.getResultValue() == null ? "" : i.getResultValue();
-        if (i.getUnit() != null && !i.getUnit().isBlank()) {
-            result = result + " " + i.getUnit();
-        }
-        if (i.getRefRange() != null && !i.getRefRange().isBlank()) {
-            result = result + "(参考 " + i.getRefRange() + ")";
-        }
-        return ReportItemVO.builder()
-                .groupName(i.getGroupName())
-                .name(i.getItemName())
-                .result(result)
-                .abnormal(abnormal)
-                .suggestion(i.getDoctorAdvice())
                 .build();
     }
 }
