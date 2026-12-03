@@ -129,7 +129,7 @@ async function onSendCode() {
   }
   if (data.mockCode) {
     // 开发模式:后端没配 SMTP,直接把码回显并自动填上
-    ElMessage.success('验证码:' + data.mockCode + '(开发模式,5 分钟内有效)')
+    ElMessage.success('您的验证码:' + data.mockCode + ',5 分钟内有效')
     regForm.code = data.mockCode
   } else {
     ElMessage.success(data.tip || '验证码已发送到邮箱,请查收')
