@@ -1,9 +1,11 @@
 package com.kangjian.cloud.product.pkg.vo;
 
+import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 
 @Data
@@ -58,4 +60,31 @@ public class PackageVo {
 
     @Schema(description = "检查项总数量", example = "18")
     private Integer itemCount;
+
+    /**
+     * 实体 → VO:字段改名(originPrice/cover/desc)统一在这里做。
+     *
+     * <p>列表(page)和详情(缓存回源)共用这一份映射,避免两边各写一份之后字段漂移
+     * —— 改了一处忘了另一处,最后变成"列表有价格、详情没价格"这种问题。
+     *
+     * <p>注意:items / groups / groupCount / itemCount 只有详情才填,这里不碰。
+     */
+    public static PackageVo from(PackageEntity e, String categoryName) {
+        PackageVo vo = new PackageVo();
+        vo.setId(e.getId());
+        vo.setName(e.getName());
+        vo.setSubtitle(e.getSubtitle());
+        vo.setCategory(categoryName);
+        vo.setCategoryId(e.getCategoryId());
+        vo.setPrice(e.getPrice());
+        vo.setOriginPrice(e.getOriginalPrice());
+        vo.setCover(e.getCoverUrl());
+        vo.setTags(e.getTags() == null || e.getTags().isBlank()
+                ? List.of()
+                : Arrays.stream(e.getTags().split(",")).map(String::trim).toList());
+        vo.setDesc(e.getDescription());
+        vo.setSales(e.getSales());
+        vo.setStatus(e.getStatus());
+        return vo;
+    }
 }

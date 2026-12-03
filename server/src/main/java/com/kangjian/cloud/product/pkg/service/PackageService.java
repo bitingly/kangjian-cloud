@@ -1,41 +1,52 @@
 package com.kangjian.cloud.product.pkg.service;
 
-import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.common.result.RPage;
-import com.kangjian.cloud.product.category.entity.CategoryEntity;
-import com.kangjian.cloud.product.pkg.entity.PackageEntity;
-import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.category.service.CategoryService;
+import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
+import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
-import com.kangjian.cloud.product.pkg.vo.PackageGroupVo;
-import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.product.pkg.vo.PackageVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/** 套餐业务(只管套餐,分类业务见 CategoryService) */
+/**
+ * 套餐业务(只管套餐,分类业务见 CategoryService)。
+ *
+ * <p>缓存边界:<b>详情缓存、列表不缓存</b>。详情走 {@link PackageCacheService}(读写都在那边),
+ * 列表直接查库,理由见 {@link #page}。
+ */
 @Service
 @RequiredArgsConstructor
 public class PackageService {
 
-    private final CategoryMapper categoryMapper;
     private final PackageMapper packageMapper;
     private final CategoryService categoryService;
+    private final PackageCacheService packageCacheService;
 
-    /** 套餐列表(分页 + 关键字 + 排序) */
+    /**
+     * 套餐列表(分页 + 关键字 + 排序)。
+     *
+     * <p><b>这里有意不做缓存</b>(面试时这是个可以展开的判断):
+     * <ul>
+     *   <li>维度太多:page × size × categoryId × keyword × 4 种排序 = 组合爆炸,
+     *       key 数量远大于真实套餐数,命中率却很低(用户翻一页、换一个关键词就是一个新 key);</li>
+     *   <li>失效范围说不清:新增/修改/删除任意一个套餐,理论上要让"所有可能包含它的分页 key"失效,
+     *       而排序和分页会让旧 key 的位置全变 —— 与其靠猜,不如不缓存,省掉一整类一致性问题;</li>
+     *   <li>收益有限:列表本身有分页(默认 12 条)+ 索引,单次耗时远低于详情那条两跳 JOIN,
+     *       把缓存留给"读多、查询重、结果稳定"的详情更划算。</li>
+     * </ul>
+     * 真到了列表扛不住的那天,正确的做法是先缓存"分类名映射"这类稳定的字典数据,或者上 Redis 分页游标,
+     * 而不是给这个组合爆炸的查询硬套一层缓存。
+     */
     public RPage<PackageVo> page(int page, int size, Long categoryId, String keyword, String sortBy) {
 
         // 组装查询条件：仅查询上架(status=1)的套餐，若关键字非空则按名称或副标题模糊匹配
@@ -62,9 +73,9 @@ public class PackageService {
 
         // 批量获取分类名映射，避免每条记录重复查询分类
         Map<Long, String> categoryNames = categoryService.idNameMap();
-        // 将实体转换为 VO，并补充对应的分类名称
+        // 将实体转换为 VO，并补充对应的分类名称(映射逻辑在 PackageVo.from,与详情共用一份)
         List<PackageVo> list = p.getRecords().stream()
-                .map(e -> toVO(e, categoryNames.get(e.getCategoryId())))
+                .map(e -> PackageVo.from(e, categoryNames.get(e.getCategoryId())))
                 .toList();
 
         // 列表页卡片要显示"X 个检查组 · Y 个检查项":批量统计后回填(groupCount/itemCount
@@ -89,58 +100,19 @@ public class PackageService {
             }
         }
     }
+
+    /**
+     * 套餐详情:走缓存(read-through)。
+     *
+     * <p>改造前这里直接查库(套餐 + 分类 + 检查项两跳 JOIN),是 C 端最重的一次读;
+     * 现在统一交给 {@link PackageCacheService}:命中直接返回,未命中互斥回源,
+     * 查不到时写入空标记防穿透,Redis 不可用时自动降级为直查数据库。
+     *
+     * <p>回源的 SQL 放在缓存类里(而不是继续留在本类),是为了避免
+     * "Service 调 Cache、Cache 又调 Service"的循环依赖 —— 依赖方向保持单向:
+     * controller → service → cache → mapper。
+     */
     public PackageVo detail(Long id) {
-        // ② 查一条
-        PackageEntity e = packageMapper.selectById(id);
-
-        // ③ 查不到 / 已下架 → 抛业务异常(全局处理器会转成 {code:400,msg:...})
-        if (e == null || e.getStatus() == null || e.getStatus() != 1) {
-            throw new BizException("套餐不存在或已下架");
-        }
-
-        // ④ 查分类名
-        CategoryEntity category = categoryMapper.selectById(e.getCategoryId());
-        String categoryName = category == null ? null : category.getName();
-
-        // ⑤ 复用已有的 toVO(注意它是两个参数的)
-        PackageVo vo = toVO(e, categoryName);
-        // 详情才查检查项(列表不查,否则每条套餐都要多打一次两表 JOIN)
-        List<PackageItemVo> items = packageMapper.selectItemsByPackageId(id);
-        vo.setItems(items);
-
-        // 前端详情页要"套餐 → 检查组 → 检查项"三层结构,这里按 groupName 分组
-        //   LinkedHashMap 保证分组顺序 = SQL 里 ORDER BY g.sort 的顺序
-        Map<String, List<PackageItemVo>> grouped = new LinkedHashMap<>();
-        for (PackageItemVo item : items) {
-            // 检查组名为空时兜底成"其他",避免前端渲染出没有标题的折叠面板
-            String groupName = StringUtils.hasText(item.getGroupName()) ? item.getGroupName() : "其他";
-            grouped.computeIfAbsent(groupName, k -> new ArrayList<>()).add(item);
-        }
-        List<PackageGroupVo> groups = new ArrayList<>(grouped.size());
-        grouped.forEach((name, groupItems) -> groups.add(new PackageGroupVo(name, groupItems)));
-        vo.setGroups(groups);
-        vo.setGroupCount(groups.size());
-        vo.setItemCount(items.size());
-        return vo;
-    }
-
-    /** 实体 → VO:字段改名在这里做 */
-    private PackageVo toVO(PackageEntity e, String categoryName) {
-        PackageVo vo = new PackageVo();
-        vo.setId(e.getId());
-        vo.setName(e.getName());
-        vo.setSubtitle(e.getSubtitle());
-        vo.setCategory(categoryName);
-        vo.setCategoryId(e.getCategoryId());
-        vo.setPrice(e.getPrice());
-        vo.setOriginPrice(e.getOriginalPrice());
-        vo.setCover(e.getCoverUrl());
-        vo.setTags(e.getTags() == null || e.getTags().isBlank()
-                ? List.of()
-                : Arrays.stream(e.getTags().split(",")).map(String::trim).toList());
-        vo.setDesc(e.getDescription());
-        vo.setSales(e.getSales());
-        vo.setStatus(e.getStatus());
-        return vo;
+        return packageCacheService.getDetail(id);
     }
 }

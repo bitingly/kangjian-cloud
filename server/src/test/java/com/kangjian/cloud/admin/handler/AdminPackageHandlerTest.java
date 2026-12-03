@@ -2,6 +2,7 @@ package com.kangjian.cloud.admin.handler;
 
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
+import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
@@ -42,6 +43,10 @@ class AdminPackageHandlerTest {
 
     @Mock
     private CategoryMapper categoryMapper;
+
+    /** 套餐详情缓存的失效入口:写操作后必须被调用,否则 C 端会读 30 分钟旧数据 */
+    @Mock
+    private PackageCacheService packageCacheService;
 
     @InjectMocks
     private AdminPackageHandler handler;
@@ -122,6 +127,26 @@ class AdminPackageHandlerTest {
         verify(packageMapper, never()).selectPackageGroupIds(anyLong());
         verify(packageMapper, never()).deletePackageGroupLinks(anyLong());
         verify(packageMapper, never()).insertGroup(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("改基本信息后失效套餐详情缓存")
+    void evictDetailCacheAfterUpdate() {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("name", "只改名字");
+
+        handler.afterUpdate(pkg(9L), dto);
+
+        // 上下架/改价格也走 update,所以这里必须失效,否则 C 端要等 TTL 到期才看得到新数据
+        verify(packageCacheService).evictDetailAfterCommit(9L);
+    }
+
+    @Test
+    @DisplayName("删除后失效套餐详情缓存")
+    void evictDetailCacheAfterDelete() {
+        handler.afterDelete(pkg(12L));
+
+        verify(packageCacheService).evictDetailAfterCommit(12L);
     }
 
     @Test
