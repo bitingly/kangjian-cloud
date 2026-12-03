@@ -7,50 +7,29 @@
 ![Redis](https://img.shields.io/badge/Redis-7-DC382D)
 ![Vue](https://img.shields.io/badge/Vue-3-42b883)
 
-一个面向体检机构的预约与订单管理平台：客户在线浏览套餐、下单支付、预约到店、到店出示签到码、查看并下载报告；员工在管理端维护套餐、排班、客户与订单，前台用签到码核销，叫号完成后体检报告自动生成。
+面向体检机构的预约与订单管理平台。客户在线浏览套餐、加购下单、支付、选门店与日期约号、到店出示签到码、体检完成后查看并下载报告；员工在管理端维护套餐、门店、排班、优惠券与客户，前台用签到码核销并生成排队号，叫号检查完成后归档报告。
 
-> 演示项目，所有数据均为虚构，不涉及真实医疗数据。
-
----
-
-## 目录结构
-
-```
-kangjian-cloud/
-├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（168 个类 / ~9K 行）
-├── web-c/      客户端：Vue 3 + Element Plus（15 个页面）
-└── web-mis/    管理端：Vue 3 + Element Plus + ECharts（25 个页面）
-```
+> 演示项目，数据均为虚构，不涉及真实医疗数据。
 
 ---
 
-## 核心设计
+## 功能
 
-**支付渠道抽象**
+**客户端（web-c）**
 
-支付入口只依赖 `PaymentChannel` 接口，支付宝沙箱和 Mock 渠道各是一个实现类，靠配置切换，业务代码不需要知道当前走哪个渠道。
+- 套餐：按分类浏览、查看检查组与项目明细
+- 交易：购物车、下单、支付（Mock 渠道 / 支付宝沙箱）、取消、退款
+- 预约：选择门店、日期、时段；支持改约与取消
+- 到店：出示 6 位签到码，由前台核销
+- 报告：列表、在线预览、下载
+- 账户：注册（邮箱验证码）、登录、个人资料、家庭成员
 
-```
-PaymentChannel (interface)
-├── AlipayPaymentChannel   @Component("alipay")   电脑网站支付
-└── MockPaymentChannel     @Component("mock")     本地联调，直接按成功处理
-```
+**管理端（web-mis）**
 
-**订单幂等**
-
-下单时写入按客户维度生成的幂等键，配合数据库唯一索引兜底。用户重复点击或客户端重试时，第二次插入直接冲突，捕获后返回已存在的订单，不会产生两笔。
-
-**预约防重**
-
-`AppointmentDuplicateChecker` 在创建预约前校验同一客户、同一门店、同一时段是否已有有效预约，避免重复占号。
-
-**认证与限流**
-
-JWT 无状态认证，C 端与管理端 token 隔离（不同存储 key、不同拦截路径）。登录失败次数存 Redis，连续 5 次错误锁定 10 分钟。
-
-**数据库版本化**
-
-Flyway 管理全部 DDL，当前 V1 → V16。空库启动会自动建表并灌入种子数据，不需要手动执行 SQL。
+- 工作台：今日订单、待办事项、趋势图
+- 业务域管理：套餐、分类、门店、排班、优惠券、活动、规则、客户、用户、预约、签到、报告，共 12 个域的统一增删改查
+- 履约：签到核销、叫号、开始检查、完成并归档
+- 报告：上传 PDF 原件、维护报告状态
 
 ---
 
@@ -59,11 +38,110 @@ Flyway 管理全部 DDL，当前 V1 → V16。空库启动会自动建表并灌�
 | 层 | 技术 |
 |---|---|
 | 后端 | Java 17、Spring Boot 3.5.16、MyBatis-Plus 3.5.9、Spring Validation |
-| 数据 | MySQL 8、Redis、Flyway |
-| 安全 | JWT、自定义拦截器、Redis 登录失败计数 |
+| 数据 | MySQL 8、Redis 7、Flyway |
+| 安全 | JWT、自定义拦截器、BCrypt、Redis 登录失败计数与 IP 限流 |
 | 支付 | 支付宝沙箱（电脑网站支付）+ Mock 渠道 |
 | 前端 | Vue 3、Element Plus、ECharts、Vite、Axios |
 | 文档 | SpringDoc OpenAPI 3（Swagger UI） |
+
+---
+
+## 目录结构
+
+```
+kangjian-cloud/
+├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（187 个类，约 1.18 万行）
+├── web-c/      客户端：Vue 3 + Element Plus（14 个页面）
+├── web-mis/    管理端：Vue 3 + Element Plus + ECharts（18 个页面）
+└── deploy/     Docker Compose 编排与部署脚本
+```
+
+后端按业务域分包，每个域自带 `controller / service / mapper / entity / dto / vo`：
+
+```
+com.kangjian.cloud
+├── common/        统一返回体、业务异常、全局异常处理、掩码工具
+├── config/        Web 配置、MyBatis-Plus、Jackson、支付与邮件属性
+├── security/      JWT 签发解析、鉴权拦截器、当前用户上下文
+├── auth/          登录注册、邮箱验证码、登录失败锁定
+├── customer/      客户档案与地址
+├── product/       分类、套餐、门店、排班、优惠券
+├── cart/          购物车
+├── order/         下单、取消、查询、超时关单
+├── payment/       渠道抽象、支付单、退款执行
+├── appointment/   预约、改约、取消、重复校验
+├── checkin/       签到核销与排队号
+├── report/        报告生成、上传、查询
+├── exam/          体检记录
+└── admin/         管理端框架、运营操作、统计
+```
+
+---
+
+## 核心设计
+
+**支付渠道抽象**
+
+业务只依赖 `PaymentChannel` 接口，支付宝与 Mock 各是一个实现，按 bean 名注入到 `Map<String, PaymentChannel>`，切换渠道只改配置：
+
+```
+PaymentChannel (interface)
+├── AlipayPaymentChannel   @Component("alipay")   电脑网站支付
+└── MockPaymentChannel     @Component("mock")     本地联调，直接按成功处理
+```
+
+同步回跳、异步通知、主动查单三个入口最终都调用同一个入账方法，入账前做金额合法性、渠道实收、订单应付三层校验。
+
+**订单幂等**
+
+下单时按「客户 + 幂等键」写入，配合数据库唯一索引兜底。重复提交时第二次插入直接冲突，捕获后回查已存在的订单返回，不会产生两笔。
+
+**号源防超卖**
+
+扣减号源是一条带条件的更新语句：
+
+```sql
+UPDATE pms_schedule SET booked = booked + #{count}
+WHERE id = #{id} AND status = 1 AND booked + #{count} <= capacity
+```
+
+判断与写入在同一条 SQL 中完成，靠行锁保证并发下不会超卖；影响行数为 0 即视为号源不足。
+
+**签到与排队**
+
+核销支持 6 位签到码、完整预约单号、当日排队号三种输入。签到记录先加行锁再判状态，防止两个窗口同时核销；排队号取当日最大值加一，由唯一索引 `(store_id, checkin_date, queue_no)` 兜底，冲突时重试。
+
+**退款三段事务**
+
+1. 事务内：`for update` 锁定订单，落退款单，状态置「处理中」
+2. 事务外：调用支付渠道退款，避免第三方 HTTP 调用占用数据库连接
+3. 事务内：更新退款单与订单状态，归还号源与优惠券
+
+渠道调用失败时用独立小事务把退款单置为失败，保留记录供人工处理。
+
+**管理端模板方法**
+
+12 个业务域的增删改查收敛到一个 Controller，每个域实现一个 `AdminCrudHandler`，只描述自己的差异（表、字段、关键字列、状态码、DTO 转换），流程由抽象类固定：
+
+```
+AdminCrudController  /api/admin/{domain}
+        │
+        ▼
+AdminCrudRegistry    启动时按 domain 建立索引，重复或空注册直接启动失败
+        │
+        ▼
+AdminCrudHandler     分页 / 详情 / 新增 / 修改 / 删除 五个动作 + 八个钩子
+```
+
+新增业务域只需写一个 Handler，不改 Controller。修改采用「先读库、再按 DTO 覆盖」的方式，未传字段保持原值。
+
+**缓存**
+
+套餐详情走 Redis 缓存，手写空值缓存防穿透、逻辑过期防击穿、随机 TTL 防雪崩；Redis 不可用时自动降级为直查数据库，不影响主流程。
+
+**数据库版本化**
+
+Flyway 管理全部 DDL，当前 V1 → V18。空库启动自动建表并灌入演示数据，不需要手动执行 SQL。
 
 ---
 
@@ -82,7 +160,7 @@ Flyway 管理全部 DDL，当前 V1 → V16。空库启动会自动建表并灌�
 CREATE DATABASE kangjian_cloud DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci;
 ```
 
-不需要手动建表，启动时 Flyway 会自动执行 `server/src/main/resources/db/migration` 下的 17 个脚本，其中 `V2`、`V4`、`V11` 会写入演示数据（4 个分类、6 个套餐、2 家门店、未来 7 天号源、优惠券、检查组）。管理端管理员账号在空库首次启动时由 `AdminAccountInitializer` 用 BCrypt 生成。
+不需要手动建表：启动时 Flyway 会执行 `server/src/main/resources/db/migration` 下的 18 个脚本，其中 `V2`、`V4`、`V11` 写入演示数据（分类、套餐、门店、未来 7 天号源、优惠券、检查组）。管理端管理员账号在空库首次启动时由 `AdminAccountInitializer` 用 BCrypt 生成。
 
 ### 3. 配置
 
@@ -91,12 +169,12 @@ cd server/src/main/resources
 cp application-local.yml.example application-local.yml
 ```
 
-`application-local.yml` 用来放本地密钥，已在 `.gitignore` 中，不会提交。
+`application-local.yml` 放本地密钥，已在 `.gitignore` 中。
 
-- 只想跑通流程：`kj.pay.channel` 保持 `mock`，不需要任何支付配置
-- 想接真实支付宝：填 `app-id`、`private-key`、`alipay-public-key`，并把 `channel` 改成 `alipay`
+- 只跑通流程：`kj.pay.channel` 保持 `mock`，不需要任何支付配置
+- 接真实支付宝：填 `app-id`、`private-key`、`alipay-public-key`，并把 `channel` 改成 `alipay`
 
-数据库和 Redis 连接可以通过环境变量覆盖（`DB_URL` / `DB_USER` / `DB_PASSWORD` / `REDIS_HOST`），也可以直接改 `application.yml`。
+数据库与 Redis 连接可用环境变量覆盖（`DB_URL` / `DB_USER` / `DB_PASSWORD` / `REDIS_HOST`）。
 
 ### 4. 启动后端
 
@@ -121,128 +199,44 @@ npm install
 npm run dev        # http://127.0.0.1:5174
 ```
 
-两个前端的所有请求都走后端接口，没有 mock 开关，启动前必须先把后端跑起来（`vite.config.js` 里已把 `/api`、`/files` 代理到 `127.0.0.1:8080`）。
+两个前端没有 mock 开关，启动前必须先把后端跑起来（`vite.config.js` 已把 `/api`、`/files` 代理到 `127.0.0.1:8080`）。
 
 ---
 
-## 部署上线
+## 部署
 
-`deploy/` 下是一套 Docker Compose 配置，一台装了 Docker 的 Linux 机器上一条命令就能起：
+`deploy/` 下是一套 Docker Compose 配置：
 
-```text
-docker compose 编排
-├── mysql   8.0        数据卷持久化
-├── redis   7          AOF 持久化
-├── server  Spring Boot 多阶段构建（Maven 打包 -> JRE 运行）
-└── web     nginx，80 端口客户端、8081 端口管理端
 ```
-
-### 1. 准备
-
-- 一台 2C4G 以上的 Linux 服务器，装好 Docker 和 Docker Compose 插件
-- 安全组/防火墙放行 80 和 8081
-
-### 2. 拉代码、写配置
-
-```bash
-git clone <仓库地址> kangjian-cloud
-cd kangjian-cloud/deploy
-cp .env.example .env
+mysql   8.0     数据卷持久化
+redis   7       AOF 持久化
+server  Spring Boot 多阶段构建（Maven 打包 → JRE 运行）
+web     nginx，80 端口客户端、8081 端口管理端
 ```
-
-编辑 `.env`，三个值都要改：
-
-```bash
-# 数据库 root 密码，自己定
-MYSQL_ROOT_PASSWORD=换成强密码
-
-# JWT 签名密钥，至少 32 位。生成一个：
-openssl rand -base64 32
-JWT_SECRET=把上面命令的输出粘贴进来
-
-# 对外访问地址，支付完成跳回用；换域名时同步改这里
-PUBLIC_URL=http://你的服务器IP
-```
-
-> **数据库名不要改。** `V1__init.sql` 里写死了 `CREATE DATABASE kangjian_cloud` 和 `USE kangjian_cloud`，
-> 换成别的库名会让后续迁移找不到表。Compose 里已经固定成 `kangjian_cloud`，保持默认即可。
-
-### 3. 启动
 
 ```bash
 cd deploy
+cp .env.example .env      # 填 MYSQL_ROOT_PASSWORD、JWT_SECRET、PUBLIC_URL
 docker compose up -d --build
 ```
 
-首次构建要拉 Maven 依赖和 npm 包，5~15 分钟。之后改代码重建只需增量。
-
-镜像构建时 `Dockerfile.server` 会通过 `deploy/maven-settings.xml` 走阿里云 Maven 镜像，`Dockerfile.web` 用 `npmmirror`，网络不会卡住。
-
-### 4. 验证
+验证：
 
 ```bash
-docker compose ps            # 四个服务都应该是 Up (healthy)
+docker compose ps                                  # 四个服务都应为 Up (healthy)
 docker compose logs -f server | head -50
 ```
 
-看到 `[MIS] 空库初始化完成:管理员账号 admin / 123456` 就说明库建好了。
+看到 `[MIS] 空库初始化完成` 说明库已建好。客户端 `http://服务器IP/`，管理端 `http://服务器IP:8081/`。
 
-- 客户端：`http://服务器IP/`
-- 管理端：`http://服务器IP:8081/`，账号 `admin / 123456`
-- 接口文档在生产 profile 下是关闭的（`application-prod.yml` 里 `springdoc.api-docs.enabled=false`）
-
-### 5. 演示号源过期怎么办
-
-`V4__seed_demo.sql` 写入的号源是“迁移执行当天往后 7 天”，部署一两周后预约页就没有可选日期了。用这个脚本滚动补齐（幂等，重复执行不会覆盖已约数量）：
+`V4` 写入的号源是「迁移执行当天往后 7 天」，部署一段时间后预约页会没有可选日期，用脚本滚动补齐（幂等）：
 
 ```bash
 docker compose exec -T mysql \
   mysql -uroot -p"$MYSQL_ROOT_PASSWORD" kangjian_cloud < demo-refresh-schedules.sql
 ```
 
-长期挂演示站的话，可以加一条 cron 每天跑一次。
-
-### 6. 上域名和 HTTPS
-
-前面套一层 nginx 或 Caddy 做 TLS 终止，把 443 反代到本机的 80（客户端）和 8081（管理端），同时把 `.env` 的 `PUBLIC_URL` 改成 `https://你的域名`。容器内部的 nginx 不需要改。
-
-### 常见问题
-
-| 现象 | 原因 |
-|---|---|
-| `server` 启动后立刻退出，日志里有 `Communications link failure` | MySQL 还没就绪，等 healthcheck 通过；仍失败就看 `docker compose logs mysql` |
-| 打开页面白屏、接口 404 | 反代没生效，检查是否访问的是 80/8081 而不是 8080 |
-| 登录提示账号密码错误 | 空库才会自动建 admin，已有数据时不会覆盖；确认库是新建的 |
-| 支付点了没反应 | 演示环境 `PAY_CHANNEL=mock`，正常应直接跳成功；若报错看 server 日志 |
-
----
-
-## 登录方式
-
-| 端 | 账号 | 凭据 |
-|---|---|---|
-| 客户端 · 登录 | 邮箱或用户名 | 密码 |
-| 客户端 · 注册 | 用户名 + 邮箱 | 邮箱验证码 + 密码 |
-| 管理端 | `admin` | `123456` |
-
-客户端注册时验证码发到邮箱，5 分钟有效。开发环境未配置 SMTP 时验证码直接在接口响应里返回（`kj.email-code.return-mock-code=true`），不会真的发信。
-
----
-
-## 功能模块
-
-| 模块 | 内容 |
-|---|---|
-| 认证 | 邮箱验证码注册、邮箱 / 用户名密码登录、管理端密码登录、JWT 签发与校验、登录失败锁定 |
-| 客户 | 个人档案、家庭成员、资料修改 |
-| 商品 | 套餐（分类 / 分组 / 项目三层结构）、门店、排班、优惠券 |
-| 购物车 | 加购、改数量、删除 |
-| 订单 | 下单（幂等）、取消、超时自动关闭、退款 |
-| 支付 | 支付宝沙箱、Mock 渠道、支付回调、主动查单 |
-| 预约 | 创建、改约、取消、重复预约校验 |
-| 签到 | 到店签到、叫号、完成 |
-| 报告 | 报告列表、详情、下载 |
-| 后台 | 通用 CRUD（18 个业务域）、RBAC、字典、操作日志、审计日志 |
+上线域名时在前面套一层 nginx 或 Caddy 做 TLS，反代到 80 与 8081，同时把 `.env` 的 `PUBLIC_URL` 改成 `https://域名`。
 
 ---
 
@@ -254,7 +248,7 @@ docker compose exec -T mysql \
 { "code": 200, "msg": "success", "data": {} }
 ```
 
-分页返回：
+分页：
 
 ```json
 { "code": 200, "data": { "total": 42, "list": [] } }
@@ -270,14 +264,12 @@ docker compose exec -T mysql \
 
 ## 已知限制
 
-- 支付目前跑 `mock` 渠道，演示环境不会真实扣款；接支付宝需要自己配密钥，且回调地址必须公网可达
-- **报告里的检查结果值是按套餐参考范围模拟生成的，不是真实检验数据**：真实项目应接 LIS/检验设备，
-  本项目只实现"完成体检 → 落体检记录 → 生成报告 → 客户端查看/下载"的链路
-- 管理端改套餐结构时，后端给该套餐生成一套专属检查组（`pms_group.code = PKG{packageId}_G{n}`），
-  不会改动公共组；重复保存是整体重建，不做增量 diff
-- 工作台图表和今日订单卡片都按订单创建时间统计，与“预约数”不是同一口径
+- 支付默认跑 `mock` 渠道，演示环境不会真实扣款；接支付宝沙箱需要自备密钥，回调地址必须公网可达
+- 报告以管理端上传的 PDF 原件为准，不接 LIS / 检验设备，没有真实检验数据
+- 管理端只有角色字段区分（管理员 / 普通用户），未实现 RBAC 细粒度权限
+- 管理端修改套餐结构时，会为该套餐整体重建专属检查组，不做增量 diff
 - 未做压测，没有性能数据
-- 单元测试 38 个，覆盖下单、支付、预约、退款、套餐结构、报告生成，没有集成测试和 CI
+- 单元测试 38 个，覆盖下单、支付、预约、退款、套餐结构、报告生成；没有集成测试与 CI
 
 ---
 

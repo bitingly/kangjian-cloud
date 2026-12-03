@@ -42,3 +42,11 @@ deploy/.env
 # 默认目录见 application.yml 的 kj.report.upload-dir(./uploads/reports)
 uploads/
 
+# ---------- 本地设计文档与学习笔记(个人用,不随仓库发布)----------
+docs/
+
+# ---------- 根目录临时日志 ----------
+_cache.log
+_noitems.log
+_repupload.log
+
