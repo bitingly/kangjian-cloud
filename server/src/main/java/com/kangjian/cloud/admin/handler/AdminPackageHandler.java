@@ -5,6 +5,7 @@ import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.category.entity.CategoryEntity;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
+import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
@@ -44,6 +45,11 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
 
     private final PackageMapper packageMapper;
     private final CategoryMapper categoryMapper;
+    /**
+     * 套餐详情有 Redis 缓存,所以这里所有写操作都必须失效缓存。
+     * 这是 C 端详情缓存唯一的"一致性入口":MIS 改完东西,C 端下次读才会回源到新数据。
+     */
+    private final PackageCacheService packageCacheService;
 
     @Override
     public String domain() {
@@ -129,16 +135,33 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
         entity.setStatus(1);
     }
 
-    /** 新增:主表拿到 id 之后再建检查组结构 */
+    /**
+     * 新增:主表拿到 id 之后再建检查组结构。
+     *
+     * <p>新增也要失效缓存:同一个 id 之前可能被人查过并且缓存了 __NULL__(空标记),
+     * 不删的话新套餐在一小段 TTL 内仍然返回"套餐不存在或已下架"。
+     */
     @Override
     protected void afterInsert(PackageEntity entity, Map<String, Object> dto) {
         saveGroups(entity.getId(), dto);
+        packageCacheService.evictDetailAfterCommit(entity.getId());
     }
 
-    /** 修改:同样在落库后重建结构;dto 里没有 groups 就不动(比如只改上下架) */
+    /**
+     * 修改:同样在落库后重建结构;dto 里没有 groups 就不动(比如只改上下架)。
+     *
+     * <p>改价格 / 改名字 / 改检查组 / 上下架都会走到这里,所以统一在这里失效详情缓存。
+     */
     @Override
     protected void afterUpdate(PackageEntity entity, Map<String, Object> dto) {
         saveGroups(entity.getId(), dto);
+        packageCacheService.evictDetailAfterCommit(entity.getId());
+    }
+
+    /** 删除(逻辑删除)后同样要失效,否则"已删除"的套餐还能从缓存里读到,直到 TTL 到期 */
+    @Override
+    protected void afterDelete(PackageEntity entity) {
+        packageCacheService.evictDetailAfterCommit(entity.getId());
     }
 
     /**

@@ -6,6 +6,7 @@ import com.kangjian.cloud.admin.support.AdminLookupService;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.category.entity.CategoryEntity;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
+import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -29,6 +30,7 @@ public class CategoryAdminHandler extends AdminCrudHandler<CategoryEntity> {
 
     private final CategoryMapper categoryMapper;
     private final AdminLookupService lookup;
+    private final PackageCacheService packageCacheService;
 
     @Override
     public String domain() {
@@ -114,6 +116,25 @@ public class CategoryAdminHandler extends AdminCrudHandler<CategoryEntity> {
         if (!StringUtils.hasText(entity.getName())) {
             throw new BizException("分类名称不能为空");
         }
+    }
+
+    /**
+     * 分类改名 / 启停用后,所有套餐详情缓存都要作废。
+     *
+     * <p>套餐详情的缓存里带着「分类名」这一列,而分类是共享的:
+     * 改一次分类名,影响的是一整批套餐的详情 —— 所以这里用批量失效(evictAll),
+     * 而不是逐个 id 删(也删不过来)。
+     * 分类的写操作很少(运营偶尔改名),SCAN 一遍的成本可以忽略。
+     */
+    @Override
+    protected void afterUpdate(CategoryEntity entity, Map<String, Object> dto) {
+        packageCacheService.evictAllAfterCommit();
+    }
+
+    /** 删掉分类后,原来那些套餐的详情里分类名会变空,同样要批量失效 */
+    @Override
+    protected void afterDelete(CategoryEntity entity) {
+        packageCacheService.evictAllAfterCommit();
     }
 
     @Override

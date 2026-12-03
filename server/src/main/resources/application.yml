@@ -117,6 +117,17 @@ kj:
     max-fail: 5
     lock-minutes: 10
     ip-max-per-minute: 20
+  # ---------- 缓存 ----------
+  # 只有「套餐详情」走 Redis:读多写少,且是所有读里最重的一条(套餐 + 分类 + 检查项两跳 JOIN)。
+  #   C 端列表 page() 有意不缓存,理由写在 PackageService#page 的注释里。
+  # Redis 连不上时应用照常启动,详情自动降级为直查数据库 —— 缓存只是性能优化,不能变成单点故障。
+  cache:
+    # 详情缓存基础 TTL(秒),默认 30 分钟
+    pkg-detail-ttl-seconds: ${PKG_DETAIL_TTL_SECONDS:1800}
+    # 雪崩抖动上限(秒):实际 TTL = 基础值 + 随机 0~300,避免同一批 key 同时失效
+    pkg-detail-jitter-seconds: ${PKG_DETAIL_JITTER_SECONDS:300}
+    # 空标记(防穿透)TTL(秒):DB 查不到时写入 __NULL__,默认 90(规范建议 60~120)
+    pkg-null-ttl-seconds: ${PKG_NULL_TTL_SECONDS:90}
   # ---------- 体检报告文件 ----------
   # 报告原件由体检机构出具:管理端(MIS「报告上传」页)把 PDF 传上来,C 端下载这份原件。
   report:
