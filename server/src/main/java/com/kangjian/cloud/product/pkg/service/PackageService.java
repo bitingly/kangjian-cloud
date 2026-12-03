@@ -35,7 +35,7 @@ public class PackageService {
     /**
      * 套餐列表(分页 + 关键字 + 排序)。
      *
-     * <p><b>这里有意不做缓存</b>(面试时这是个可以展开的判断):
+     * <p><b>这里有意不做缓存</b>:
      * <ul>
      *   <li>维度太多:page × size × categoryId × keyword × 4 种排序 = 组合爆炸,
      *       key 数量远大于真实套餐数,命中率却很低(用户翻一页、换一个关键词就是一个新 key);</li>
