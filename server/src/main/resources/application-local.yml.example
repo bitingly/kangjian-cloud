@@ -34,6 +34,12 @@ kj:
     # 不配 SMTP 时靠这个拿码,所以本地默认 true
     return-mock-code: true
 
+# 本地数据库口令。application.yml 中 DB_PASSWORD 不设默认值,
+# 不填这里(或不设环境变量)启动会直接报错,这是有意的。
+spring:
+  datasource:
+    password: 你的数据库密码
+
 # 想真的收到邮件,取消下面注释并填 QQ / 163 邮箱的 SMTP 授权码(不是登录密码)
 # spring:
 #   mail:
