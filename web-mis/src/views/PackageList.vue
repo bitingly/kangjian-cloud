@@ -89,7 +89,7 @@ function reset() {
 async function toggle(row) {
   const next = row.status === '上线' ? '下线' : '上线'
   await crud.update('package', row.id, { status: next })
-  ElMessage.success(`已${next === '上线' ? '上架' : '下架'},缓存已失效`)
+  ElMessage.success(`已${next === '上线' ? '上架' : '下架'}`)
   load()
 }
 
