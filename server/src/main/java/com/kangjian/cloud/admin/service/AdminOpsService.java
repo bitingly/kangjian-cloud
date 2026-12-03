@@ -96,12 +96,15 @@ public class AdminOpsService {
     }
 
     /**
-     * 完成:置为已完成,并生成体检报告。
+     * 完成:置为已完成,并生成体检报告记录。
      * <p>
      * 报告生成是幂等的(一次体检只出一份),所以重复点"完成"不会重复出报告,
      * 只会在第一次真正写入,后续直接返回已存在的那份。
+     * <p>
+     * 不再返回 itemCount / abnormalCount:报告内容以管理端上传的 PDF 原件为准,
+     * 系统不生成检查项结果,项数/异常数没有业务含义。
      *
-     * @return reportNo / itemCount / abnormalCount / alreadyExisted,前端提示用
+     * @return queueNo / reportNo / alreadyExisted,前端提示用
      */
     public Map<String, Object> finishQueue(Long id, Long operId) {
         CheckinEntity c = requireCheckin(id);
@@ -109,14 +112,12 @@ public class AdminOpsService {
         checkinMapper.updateById(c);
 
         ReportGenerateService.GenerateResult result = reportGenerateService.generate(c.getAppointmentId(), operId);
-        log.info("[MIS叫号] 完成 id={} queueNo={} reportNo={} 项数={} 异常={}",
-                id, c.getQueueNo(), result.reportNo(), result.itemCount(), result.abnormalCount());
+        log.info("[MIS叫号] 完成 id={} queueNo={} reportNo={} 待上传PDF",
+                id, c.getQueueNo(), result.reportNo());
 
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("queueNo", c.getQueueNo());
         m.put("reportNo", result.reportNo());
-        m.put("itemCount", result.itemCount());
-        m.put("abnormalCount", result.abnormalCount());
         m.put("alreadyExisted", result.alreadyExisted());
         return m;
     }

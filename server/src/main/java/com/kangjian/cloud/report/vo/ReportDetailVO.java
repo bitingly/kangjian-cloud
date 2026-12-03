@@ -8,7 +8,12 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 
-/** 报告详情 = 报告信息 + 检查项列表(报告文件是管理端上传的 PDF 原件,fileName 为 null 表示还没上传) */
+/**
+ * 报告详情 = 报告基本信息 + 报告文件。
+ * <p>
+ * 报告内容一律以管理端上传的 PDF 原件为准,系统不再生成/返回检查项结果;
+ * items 字段保留(恒为空列表)只为兼容历史前端,不要再用它渲染任何明细或结论。
+ */
 @Data
 @Builder
 @NoArgsConstructor
@@ -29,6 +34,6 @@ public class ReportDetailVO {
 
     private String generatedTime;
 
-    @Schema(description = "检查项列表")
+    @Schema(description = "已停用:恒为空列表,报告明细已改由管理端上传的 PDF 原件承载")
     private List<ReportItemVO> items;
 }

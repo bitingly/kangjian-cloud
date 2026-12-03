@@ -42,7 +42,7 @@ public class ReportController {
         return R.ok(reportQueryService.list());
     }
 
-    @Operation(summary = "报告详情(含检查项)")
+    @Operation(summary = "报告详情(报告文件信息,不含检查项)")
     @GetMapping("/reports/{id}")
     public R<ReportDetailVO> detail(@PathVariable Long id) {
         return R.ok(reportQueryService.detail(id));
