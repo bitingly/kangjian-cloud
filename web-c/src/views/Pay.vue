@@ -56,7 +56,7 @@
         </div>
 
         <p class="kj-muted" style="text-align: center; margin-top: 14px; font-size: 12px">
-          支付由支付宝沙箱处理,付款完成后自动返回。若未跳转请点「稍后支付」到订单页查看状态。
+          付款完成后会自动返回。若长时间未跳转,可到「我的订单」查看支付状态。
         </p>
       </div>
 

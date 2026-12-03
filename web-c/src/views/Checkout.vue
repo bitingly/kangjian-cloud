@@ -20,7 +20,7 @@
         <div class="kj-card kj-mb">
           <div class="kj-card-head">
             <span>预约日期与时段</span>
-            <span class="kj-muted" style="font-size: 12.5px">已满的日期/时段不可选 —— 下单时由后端校验余量</span>
+            <span class="kj-muted" style="font-size: 12.5px">已满的日期 / 时段不可选</span>
           </div>
           <div class="kj-card-body">
             <!-- 14 天号源条:一眼看出哪天有号(不用一天天点着试) -->

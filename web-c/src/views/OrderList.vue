@@ -65,14 +65,6 @@
 
     <!-- 约号弹窗 -->
     <el-dialog v-model="dlg.visible" title="约号" width="520px">
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="号源用条件更新扣减:UPDATE ... WHERE booked + 1 &lt;= capacity"
-        description="判断与扣减在同一条 SQL 里完成,并发下不会超卖;扣减 0 行则整单回滚"
-        style="margin-bottom: 14px"
-      />
       <el-form label-width="80px">
         <el-form-item label="体检人">
           <el-input v-model="dlg.memberName" placeholder="体检人真实姓名" maxlength="50" />

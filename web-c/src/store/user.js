@@ -14,7 +14,7 @@ export const useUserStore = defineStore('user', () => {
   async function login(account, password) {
     const data = await loginApi(account, password)
     if (!data || !data.token) {
-      throw new Error('登录失败:后端返回数据为空')
+      throw new Error('登录失败,请稍后重试')
     }
     applyLogin(data)
     return data.user
@@ -24,7 +24,7 @@ export const useUserStore = defineStore('user', () => {
   async function register(payload) {
     const data = await registerApi(payload)
     if (!data || !data.token) {
-      throw new Error('注册失败:后端返回数据为空')
+      throw new Error('注册失败,请稍后重试')
     }
     applyLogin(data)
     return data.user

@@ -30,7 +30,7 @@
           <div class="kj-card">
             <div class="kj-card-head">
               <span>改约 / 取消</span>
-              <el-tooltip content="改约 = 退旧号 + 抢新号,两个动作在同一个事务边界内完成">
+              <el-tooltip content="改约后原时段会释放给别人,新时段立即为你锁定">
                 <el-icon><QuestionFilled /></el-icon>
               </el-tooltip>
             </div>
