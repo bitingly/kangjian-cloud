@@ -47,15 +47,6 @@
         </div>
       </el-col>
     </el-row>
-
-    <!-- 待办提醒 -->
-    <div class="kj-card kj-mt">
-      <div class="kj-card-head"><span>今日待办</span></div>
-      <div class="kj-card-body">
-        <el-alert type="info" :closable="false" show-icon title="中心店 08:30-09:30 时段号源已约满(10/10),建议加开时段" style="margin-bottom: 10px" />
-        <el-alert type="success" :closable="false" show-icon title="今日已有 9 位客户签到,队列正常" />
-      </div>
-    </div>
   </div>
 </template>
 
