@@ -69,6 +69,14 @@ spring:
     pathmatch:
       matching-strategy: ant_path_matcher
 
+  # 报告上传:Spring 自己的 multipart 硬上限要比业务上限(20MB)宽一点,
+  # 这样超限时先由 ReportFileService 给出「不能超过 20MB」的业务提示;
+  # 真的超过这里的 25MB 时由 GlobalExceptionHandler 兜底成 400,而不是 500。
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 25MB
+
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
@@ -109,6 +117,14 @@ kj:
     max-fail: 5
     lock-minutes: 10
     ip-max-per-minute: 20
+  # ---------- 体检报告文件 ----------
+  # 报告原件由体检机构出具:管理端(MIS「报告上传」页)把 PDF 传上来,C 端下载这份原件。
+  report:
+    # 上传目录。相对路径按【服务启动目录】解析(在 server/ 下启动 → server/uploads/reports);
+    #   生产建议配绝对路径或挂载盘。整个 uploads/ 已在 .gitignore 里,上传的文件不进仓库
+    upload-dir: ${REPORT_UPLOAD_DIR:./uploads/reports}
+    # 单个 PDF 大小上限(MB)
+    max-size-mb: ${REPORT_MAX_SIZE_MB:20}
   # ---------- 支付 ----------
   pay:
     # 当前渠道:mock(本地联调,不需要任何密钥) | alipay(支付宝沙箱)

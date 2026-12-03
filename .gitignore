@@ -38,3 +38,7 @@ debug.log
 # ---------- 部署环境变量(含密码,不进仓库)----------
 deploy/.env
 
+# ---------- 上传文件(体检报告 PDF 等,绝不进仓库)----------
+# 默认目录见 application.yml 的 kj.report.upload-dir(./uploads/reports)
+uploads/
+

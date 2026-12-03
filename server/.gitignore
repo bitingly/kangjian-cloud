@@ -46,3 +46,6 @@ target/
 
 # ---------- 学习文档(不进仓库) ----------
 docs/
+
+# ---------- 上传文件(体检报告 PDF,kj.report.upload-dir 默认 ./uploads/reports)----------
+uploads/

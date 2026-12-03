@@ -26,6 +26,8 @@ const routes = [
         meta: { title: '签到接待', menu: { group: '体检业务' } } },
       { path: 'queue/screen', name: 'queue-screen', component: () => import('@/views/QueueScreen.vue'),
         meta: { title: '叫号大屏', menu: { group: '体检业务' } } },
+      { path: 'report/upload', name: 'report-upload', component: () => import('@/views/ReportUpload.vue'),
+        meta: { title: '报告上传', menu: { group: '体检业务' } } },
 
       { path: 'package/list', name: 'package-list', component: () => import('@/views/PackageList.vue'),
         meta: { title: '套餐管理', menu: { group: '商品中心' } } },

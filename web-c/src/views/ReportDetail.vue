@@ -13,9 +13,10 @@
             <el-descriptions-item label="体检人">{{ report.customerName }}</el-descriptions-item>
             <el-descriptions-item label="体检日期">{{ report.examDate }}</el-descriptions-item>
             <el-descriptions-item label="报告文件">
-              <span class="kj-mono">{{ report.fileName }}</span>
+              <span v-if="report.fileName" class="kj-mono">{{ report.fileName }}</span>
+              <span v-else class="kj-muted">尚未上传</span>
             </el-descriptions-item>
-            <el-descriptions-item label="生成方式">演示版导出(UTF-8 纯文本 .txt)</el-descriptions-item>
+            <el-descriptions-item label="文件说明">体检机构出具的 PDF 原件</el-descriptions-item>
           </el-descriptions>
         </div>
       </div>
@@ -63,9 +64,12 @@
           <p v-else class="kj-muted disclaimer">
             本报告暂未返回检查项明细,无法汇总结论,请以报告原件为准。
           </p>
-          <el-button type="primary" style="margin-top: 16px" @click="onDownload">
-            下载报告(.txt)
+          <el-button type="primary" style="margin-top: 16px" :disabled="!report.fileName" @click="onDownload">
+            下载报告(PDF)
           </el-button>
+          <p v-if="!report.fileName" class="kj-muted disclaimer">
+            报告尚未上传,请联系体检机构;上传后这里会变成「下载报告(PDF)」。
+          </p>
         </div>
       </div>
     </template>
@@ -78,7 +82,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getReport } from '@/api/report'
+import { getReport, downloadReport } from '@/api/report'
+import { saveResponseAsFile } from '@/utils/download'
 import { statusType } from '@/utils/format'
 
 const route = useRoute()
@@ -92,10 +97,24 @@ const items = ref([])
 /** 异常项(后端 ReportItemVO.abnormal) —— "总检结论"只由它统计出来,不再写死 */
 const abnormalItems = computed(() => items.value.filter((i) => Boolean(i.abnormal)))
 
-function onDownload() {
-  // 后端:GET /api/c/reports/{id}/download 返回 UTF-8 纯文本(.txt) —— 演示版导出(统一口径)
-  ElMessage.success(`开始下载:${report.value?.fileName || '体检报告'}`)
-  window.open(`/api/c/reports/${route.params.id}/download`, '_blank')
+/** 下载体检机构出具的 PDF 原件(带 token 取二进制;window.open 不会带 Authorization) */
+async function onDownload() {
+  const fileName = report.value?.fileName
+  if (!fileName) {
+    ElMessage.warning('报告尚未上传,请联系体检机构')
+    return
+  }
+  try {
+    const blob = await downloadReport(route.params.id)
+    const res = await saveResponseAsFile(blob, fileName)
+    if (!res.ok) {
+      ElMessage.error(res.msg)
+      return
+    }
+    ElMessage.success(`开始下载:${fileName}`)
+  } catch (e) {
+    /* 网络 / 登录问题已由 request.js 统一提示 */
+  }
 }
 
 onMounted(async () => {
