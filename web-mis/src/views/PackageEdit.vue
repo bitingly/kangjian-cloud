@@ -131,7 +131,7 @@ async function onSave() {
     }
     if (isNew.value) await crud.create('package', payload)
     else await crud.update('package', route.params.id, payload)
-    ElMessage.success('保存成功,缓存已失效')
+    ElMessage.success('保存成功')
     router.push('/package/list')
   } finally {
     saving.value = false

@@ -36,7 +36,7 @@ service.interceptors.response.use(
       ElMessage.error('登录已过期')
       setTimeout(() => (location.href = '/login'), 800)
     } else {
-      ElMessage.error(status ? `请求失败(HTTP ${status})` : '网络异常,请检查后端是否启动')
+      ElMessage.error(status ? `请求失败(HTTP ${status})` : '网络异常,请稍后重试')
     }
     return Promise.reject(err)
   }
