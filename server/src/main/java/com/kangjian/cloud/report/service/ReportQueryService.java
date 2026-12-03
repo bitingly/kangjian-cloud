@@ -17,6 +17,7 @@ import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -36,33 +37,27 @@ public class ReportQueryService {
     private final AppointmentMapper appointmentMapper;
     private final PackageMapper packageMapper;
 
-    /** 状态码 → 文字(前端用 "已生成" 判断是否可下载) */
-    static String statusText(Integer status) {
-        if (status == null) {
-            return "未知";
+    /**
+     * 状态文字:现在只有「待上传 / 已上传」两种真实状态。
+     *
+     * 看 file_path 有没有值,而不是看 status 列 —— 改造前生成的报告 status=2 但根本没有文件,
+     * 按 status 显示会骗人(显示"已生成"却下不了)。status=3 保留给上传失败的异常数据。
+     */
+    static String statusText(Integer status, String filePath) {
+        if (Integer.valueOf(3).equals(status)) {
+            return "上传失败";
         }
-        return switch (status) {
-            case 0 -> "待生成";
-            case 1 -> "生成中";
-            case 2 -> "已生成";
-            case 3 -> "生成失败";
-            default -> "未知";
-        };
+        return StringUtils.hasText(filePath) ? "已上传" : "待上传";
     }
 
     /**
-     * 下载文件名:报告号 + .txt
+     * 下载文件名 = 管理端上传时保存的原始文件名(如「张三-入职体检.pdf」)。
      *
-     * 以前这里是 reportNo + ".pdf",而 ReportController.download 实际发的是
-     *   text/plain + ".txt",前端按钮又写"下载 docx" —— 三处说法互相打架。
-     *   现在统一成【UTF-8 纯文本(.txt)的演示版导出】:
-     *     · 报告列表 / 详情展示的 fileName  = xxx.txt
-     *     · 后端实际下载的 Content-Type     = text/plain;charset=UTF-8
-     *     · 前端按钮文案                    = "下载报告(.txt)"
-     *   要升级成 PDF 时,改这一个方法和 ReportController.download 两处,再同步前端文案即可。
+     * 报告由体检机构出具、管理端上传 PDF 原件,系统不再拼文本,所以这里<b>不再</b>拼 .txt;
+     * 没上传时返回 null(前端据此禁用下载按钮)。
      */
     public static String fileName(ReportEntity r) {
-        return (r.getReportNo() == null ? "report" : r.getReportNo()) + ".txt";
+        return StringUtils.hasText(r.getFileName()) ? r.getFileName() : null;
     }
 
     public List<ReportVO> list() {
@@ -124,7 +119,7 @@ public class ReportQueryService {
                 .packageName(packageName)
                 .customerName(appt == null ? null : appt.getMemberName())
                 .examDate(appt == null || appt.getExamDate() == null ? null : appt.getExamDate().toString())
-                .status(statusText(r.getStatus()))
+                .status(statusText(r.getStatus(), r.getFilePath()))
                 .statusCode(r.getStatus())
                 .fileName(fileName(r))
                 .generatedTime(r.getGeneratedTime() == null ? null : r.getGeneratedTime().toString())
@@ -132,7 +127,7 @@ public class ReportQueryService {
                 .build();
     }
 
-    /** 下载用:校验归属后返回报告实体 */
+    /** 下载用:校验归属后返回报告实体(文件是否存在由 ReportFileService.requireFile 判断) */
     public ReportEntity getOwnedReport(Long id) {
         Long customerId = UserContext.getUserId();
         ReportEntity r = reportMapper.selectOne(new LambdaQueryWrapper<ReportEntity>()
@@ -141,9 +136,6 @@ public class ReportQueryService {
                 .last("limit 1"));
         if (r == null) {
             throw new BizException("报告不存在");
-        }
-        if (!Integer.valueOf(2).equals(r.getStatus())) {
-            throw new BizException("报告尚未生成完成,暂时无法下载");
         }
         return r;
     }
@@ -155,7 +147,7 @@ public class ReportQueryService {
                 .packageName(appt == null ? null : pkgNames.get(appt.getPackageId()))
                 .customerName(appt == null ? null : appt.getMemberName())
                 .examDate(appt == null ? null : appt.getExamDate())
-                .status(statusText(r.getStatus()))
+                .status(statusText(r.getStatus(), r.getFilePath()))
                 .statusCode(r.getStatus())
                 .fileName(fileName(r))
                 .generatedTime(r.getGeneratedTime() == null ? null : r.getGeneratedTime().toString())

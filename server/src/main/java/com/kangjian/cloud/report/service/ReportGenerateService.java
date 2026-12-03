@@ -34,10 +34,14 @@ import java.util.Random;
  * 现在的触发点是管理端叫号队列的"完成":排队状态置为已完成后调用本服务,
  * 一次事务里做四件事:
  * 1. 体检记录(app_exam_record)——报告的父记录,不存在就先建;
- * 2. 报告(app_report)——status=2 已生成,generated_time=now;
+ * 2. 报告(app_report)——status=0 待上传,等管理端上传体检机构出具的 PDF 后才算完成;
  * 3. 报告明细(app_report_item)——按套餐的检查组/检查项快照,结果值由
  *    {@link ReportValueFactory} 按参考范围生成;
  * 4. 回写预约状态(status=1 已完成)与排队状态(3 已完成)。
+ * <p>
+ * 注意:系统【不再】拼文本 / 生成 docx / PDF —— 报告原件由体检机构出具,
+ * 管理端在 MIS「报告上传」页面把 PDF 传上来(app_report.file_path 等五列),
+ * C 端下载的就是这份原件。
  * <p>
  * 幂等:uk_report_exam(一次体检只出一份报告)。已经生成过就直接返回原报告,
  * 并发两次也只会有一份,另一个走 DuplicateKeyException 回查。
@@ -122,7 +126,7 @@ public class ReportGenerateService {
         report.setExamRecordId(exam.getId());
         report.setCustomerId(appt.getCustomerId());
         report.setAppointmentId(appt.getId());
-        report.setStatus(2);             // 2 = 已生成,前端据此显示"可下载"
+        report.setStatus(0);             // 0 = 待上传:报告记录先建好,管理端上传 PDF 后才置 2 已上传
         report.setGeneratedTime(now);
         report.setRetryCount(0);
         try {

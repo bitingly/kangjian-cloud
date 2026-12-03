@@ -34,13 +34,13 @@ public class ReportVO {
     @Schema(description = "体检日期", example = "2026-11-30")
     private LocalDate examDate;
 
-    @Schema(description = "状态文字(前端判断是否可下载)", example = "已生成")
+    @Schema(description = "状态文字:待上传 / 已上传(前端据此判断能不能下载)", example = "已上传")
     private String status;
 
-    @Schema(description = "状态码 0待生成 1生成中 2成功 3失败", example = "2")
+    @Schema(description = "状态码 0待上传 2已上传 3上传失败", example = "2")
     private Integer statusCode;
 
-    @Schema(description = "下载文件名")
+    @Schema(description = "报告文件名(管理端上传的 PDF 原始文件名;没上传时为 null)")
     private String fileName;
 
     @Schema(description = "生成时间")

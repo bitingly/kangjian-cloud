@@ -31,6 +31,9 @@ export function statusType(status) {
     生成中: 'warning',
     已生成: 'success',
     生成失败: 'danger',
+    待上传: 'warning',
+    已上传: 'success',
+    上传失败: 'danger',
   }
   return map[status] || 'info'
 }

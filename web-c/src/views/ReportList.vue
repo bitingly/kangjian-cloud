@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <h1 class="kj-page-title">我的报告</h1>
-    <p class="kj-page-sub">完成体检后自动生成,可在线查看与下载</p>
+    <p class="kj-page-sub">报告由体检机构出具,管理端上传 PDF 原件后即可下载</p>
 
     <div v-loading="loading" class="kj-card">
       <el-table v-if="list.length" :data="list">
@@ -13,16 +13,23 @@
             <el-tag :type="statusType(row.status)" effect="light">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200">
+        <el-table-column label="报告文件" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.fileName" class="kj-mono">{{ row.fileName }}</span>
+            <span v-else class="kj-muted">尚未上传</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="220">
           <template #default="{ row }">
             <el-button text type="primary" size="small" @click="$router.push(`/reports/${row.id}`)">查看报告</el-button>
             <el-button
               text
               type="primary"
               size="small"
-              :disabled="row.status !== '已生成'"
+              :disabled="!row.fileName"
+              :title="row.fileName ? '' : '报告尚未上传,请联系体检机构'"
               @click="onDownload(row)"
-            >下载报告(.txt)</el-button>
+            >下载报告(PDF)</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -34,17 +41,30 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { listReports } from '@/api/report'
+import { listReports, downloadReport } from '@/api/report'
+import { saveResponseAsFile } from '@/utils/download'
 import { statusType } from '@/utils/format'
 
 const loading = ref(false)
 const list = ref([])
 
-function onDownload(row) {
-  // 后端:GET /api/c/reports/{id}/download 返回 UTF-8 纯文本(.txt)报告 —— 演示版导出
-  // 文案必须和后端一致:不是 PDF,也不是 docx
-  ElMessage.success(`开始下载:${row.fileName}`)
-  window.open(`/api/c/reports/${row.id}/download`, '_blank')
+/** 下载体检机构出具的 PDF 原件(带 token 取二进制,不能 window.open) */
+async function onDownload(row) {
+  if (!row.fileName) {
+    ElMessage.warning('报告尚未上传,请联系体检机构')
+    return
+  }
+  try {
+    const blob = await downloadReport(row.id)
+    const res = await saveResponseAsFile(blob, row.fileName)
+    if (!res.ok) {
+      ElMessage.error(res.msg)
+      return
+    }
+    ElMessage.success(`开始下载:${row.fileName}`)
+  } catch (e) {
+    /* 网络 / 登录问题已由 request.js 统一提示 */
+  }
 }
 
 onMounted(async () => {

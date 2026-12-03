@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 
-/** 报告详情 = 报告信息 + 检查项列表 */
+/** 报告详情 = 报告信息 + 检查项列表(报告文件是管理端上传的 PDF 原件,fileName 为 null 表示还没上传) */
 @Data
 @Builder
 @NoArgsConstructor
@@ -23,7 +23,10 @@ public class ReportDetailVO {
     private String examDate;
     private String status;
     private Integer statusCode;
+
+    @Schema(description = "报告文件名(管理端上传的 PDF 原始文件名;没上传时为 null)")
     private String fileName;
+
     private String generatedTime;
 
     @Schema(description = "检查项列表")
