@@ -22,7 +22,7 @@
         </div>
       </div>
 
-      <!-- 订单快照:面试亮点,历史订单不受主数据变更影响 -->
+      <!-- 订单快照:历史订单不受主数据变更影响 -->
       <div class="kj-card kj-mb">
         <div class="kj-card-head">
           <span>套餐明细(下单快照)</span>

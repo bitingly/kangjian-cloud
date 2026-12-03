@@ -257,7 +257,7 @@ public class PackageCacheService {
         String key = detailKey(id);
         if (!redisUsable()) {
             // 降级期间删不掉:库里已经是新值,但缓存里的旧值要等 TTL 到期(最多约 30 分钟)。
-            // 这是"Redis 挂了也不能影响业务"换来的代价,明确写在这里,面试可以直接讲这个取舍。
+            // 这是"Redis 挂了也不能影响业务"换来的代价,明确写在这里。
             log.warn("[缓存] Redis 不可用,跳过失效 {} (旧值最多存活一个 TTL)", key);
             return;
         }
