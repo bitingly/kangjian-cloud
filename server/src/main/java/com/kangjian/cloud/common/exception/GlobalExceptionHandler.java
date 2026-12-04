@@ -83,7 +83,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoResourceFoundException.class)
     public R<Void> handleNoResource(NoResourceFoundException e) {
         log.warn("接口不存在: {}", e.getResourcePath());                                  // ← 开发看
-        return R.fail(404, "该功能暂未开放,请稍后再试");                                   // ← 用户看
+        return R.fail(RCode.NOT_FOUND.getCode(), "该功能暂未开放,请稍后再试");                                   // ← 用户看
     }
 
     /**
