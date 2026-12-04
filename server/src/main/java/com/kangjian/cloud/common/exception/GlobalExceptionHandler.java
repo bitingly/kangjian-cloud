@@ -4,9 +4,11 @@ import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -49,6 +51,31 @@ public class GlobalExceptionHandler {
                 .map(FieldError::getDefaultMessage)
                 .collect(Collectors.joining("; "));
         return R.fail(RCode.BAD_REQUEST.getCode(), msg);
+    }
+
+    /**
+     * ③-b 请求体解析失败(@RequestBody 的 JSON 语法错,或字段类型根本装不进去)
+     *     和 ② 的边界:② 是"值能装进类型,但没过 @Valid";这里是"装不进类型",
+     *       Jackson 在反序列化阶段就失败,走不到校验那一步。
+     *     和 ⑥ 的边界:⑥ 是 URL 参数(query / path)转换失败;这里只处理请求体。
+     *     典型输入:{"storeId":"abc"}、{"storeId":}、body 为空。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public R<Void> handleNotReadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMessage());                                  // ← 开发看
+        return R.fail(RCode.BAD_REQUEST.getCode(), "请求格式不正确,请检查后重试");        // ← 用户看
+    }
+
+    /**
+     * ③-c Content-Type 不支持(@RequestBody 接口收到了非 JSON 的请求体)
+     *     和 ③-b 的边界:③-b 是"信封对了、信的内容坏了";这里是"信封就不对",
+     *       Spring 找不到能读这种 Content-Type 的转换器,请求根本进不了方法。
+     *     典型:用 form-data / x-www-form-urlencoded / text-plain 调 @RequestBody 接口。
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public R<Void> handleMediaType(HttpMediaTypeNotSupportedException e) {
+        log.warn("Content-Type 不支持: {} , 支持: {}", e.getContentType(), e.getSupportedMediaTypes());
+        return R.fail(RCode.BAD_REQUEST.getCode(), "请求格式不正确,请使用 JSON 提交");
     }
 
 
