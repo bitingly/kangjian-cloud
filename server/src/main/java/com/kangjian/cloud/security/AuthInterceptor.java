@@ -49,15 +49,20 @@ public class AuthInterceptor implements HandlerInterceptor {
             return unauthorized(response);
         }
 
-        // ⑤ 成功:记到 ThreadLocal
+        // ⑤ 取身份(先不写 ThreadLocal)
         Long userId = jwtUtil.getUserId(claims);
         String role = jwtUtil.getRole(claims);
-        UserContext.set(userId, role);
 
         // ⑥ MIS 管理端:必须 role = admin(C 端 customer token 不能用管理接口)
+        //    注意顺序:preHandle 返回 false 时 Spring 不会回调 afterCompletion,
+        //    若先 set 再 403,userId 会残留在当前线程上,被后续"放行路径"的请求读到(串号)。
+        //    所以角色校验通过之后才写上下文。
         if (isAdminApi(request) && !ADMIN_ROLE.equals(role)) {
             return forbidden(response);
         }
+
+        // ⑦ 校验通过,记到 ThreadLocal(afterCompletion 里统一 clear)
+        UserContext.set(userId, role);
         return true;
     }
 
