@@ -24,14 +24,12 @@ import java.util.Map;
 
 /**
  * 一个管理域(domain)的通用 CRUD 处理器 —— 模板方法模式。
- * <p>
- * 公共动作(分页/详情/新增/修改/删除、关键字拼条件、类型转换、逻辑删除)只写一遍,
- * 子类只描述差异,原因:
- * 1. 前端 prop 与数据库列名经常不一致,必须显式映射,反射同名映射会漏字段;
- * 2. status 的中文字典每个域都不同,由子类各自给出;
- * 3. 计算字段(套餐数/订单数/角色名)需按 id 集合批量查,不能逐行查。
- * <p>
- * 行数据用 LinkedHashMap 输出,key 即前端 prop,避免实体加了字段而 VO 漏加。
+ *
+ * <p>分页/详情/新增/修改/删除、关键字拼条件、类型转换、逻辑删除只写一遍,子类只描述差异。
+ * 字段映射必须显式给出而不能靠反射同名匹配:前端 prop 与数据库列名经常不一致。
+ * 计算字段(套餐数/订单数/角色名)按 id 集合批量查,不逐行查。
+ *
+ * <p>行数据用 LinkedHashMap 输出,key 即前端 prop,避免实体加了字段而 VO 漏加。
  *
  * @param <E> 实体类型(MP 的 BaseMapper 泛型决定表名)
  */
@@ -66,8 +64,8 @@ public abstract class AdminCrudHandler<E> {
     protected abstract Map<String, Object> toVO(E entity);
 
     /**
-     * 前端表单 → 实体。只写白名单字段;字段不存在时【不要】动实体
-     * (修改时传进来的实体是"库里的当前值",不动就等于保留原值)。
+     * 前端表单 → 实体。只写白名单字段;字段不存在时不要动实体
+     * (修改时传进来的实体是库里的当前值,不动就等于保留原值)。
      */
     protected abstract void fromDTO(Map<String, Object> dto, E entity);
 
@@ -282,18 +280,6 @@ public abstract class AdminCrudHandler<E> {
         Map<Integer, String> map = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : dict.entrySet()) {
             map.putIfAbsent(entry.getValue(), entry.getKey());
-        }
-        return Collections.unmodifiableMap(map);
-    }
-
-    /**
-     * 只读枚举的 code → 中文,如 textDict(0, "其他", 1, "新增")。
-     * 用于那些"只展示、不参与过滤和写入"的列(操作日志的 business_type)。
-     */
-    protected static Map<Integer, String> textDict(Object... pairs) {
-        Map<Integer, String> map = new LinkedHashMap<>();
-        for (int i = 0; i + 1 < pairs.length; i += 2) {
-            map.put(((Number) pairs[i]).intValue(), String.valueOf(pairs[i + 1]));
         }
         return Collections.unmodifiableMap(map);
     }

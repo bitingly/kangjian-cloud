@@ -37,35 +37,26 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * 套餐详情缓存(手写 read-through,<b>没有用 @Cacheable</b>)。
+ * 套餐详情缓存(手写 read-through)。
  *
  * <pre>
  *   key                     value                    TTL
  *   kj:pkg:detail:{id}      详情 VO 的 JSON           1800s + 随机 0~300s(防雪崩)
  *   kj:pkg:detail:{id}      __NULL__                 90s(空标记,防穿透)
- *   kj:pkg:lock:{id}        随机 UUID(持有者令牌)    5s(互斥重建锁,防击穿)
+ *   kj:pkg:lock:{id}        (空)                    5s(互斥重建锁,防击穿)
  * </pre>
  *
- * <p>三个经典问题在这里是一起处理的:
- * <ul>
- *   <li><b>穿透</b>:DB 查不到(不存在 / 已下架)时写入 {@link #NULL_MARKER},
- *       之后的同样请求在 TTL 内直接抛业务异常,一次 DB 都不打;</li>
- *   <li><b>击穿</b>:热点 key 过期瞬间用 Redisson {@code RLock} 抢锁(显式 5 秒租期、
- *       关闭看门狗),只有一个线程回源写缓存,其余线程以 20ms 自旋等它(最多 200ms),
- *       等不到就直接回源,绝不长时间阻塞;</li>
- *   <li><b>雪崩</b>:TTL = 基础值 + 每 key 随机抖动,不会有一批 key 在同一秒集体失效。</li>
- * </ul>
+ * <p>穿透靠空标记:DB 查不到时写 {@link #NULL_MARKER},TTL 内的同样请求直接抛业务异常。
+ * 击穿靠 Redisson {@code RLock} 互斥重建,没抢到锁的线程自旋最多 200ms,等不到就回源。
+ * 雪崩靠每 key 随机抖动 TTL,避免一批 key 同一秒集体失效。
  *
- * <p><b>为什么回源的 SQL 也写在这个类里</b>:{@code PackageService.detail()} 要调用本类,
- * 如果本类再反过来依赖 {@code PackageService} 就构成循环依赖(constructor 注入会直接启动失败)。
- * 把 read-through 的 loader 放在缓存这一侧,依赖方向永远是 controller → service → cache → mapper。
+ * <p>回源的 SQL 写在本类而不是 PackageService:后者要调用本类,本类再反向依赖它就构成
+ * 循环依赖,构造器注入会直接启动失败。依赖方向固定为 controller → service → cache → mapper。
  *
- * <p><b>为什么不用 @Cacheable</b>:注解的 TTL 只能靠 CacheManager 全局配,做不了
- * "基础 TTL + 每 key 随机抖动";也没有空值标记、互斥重建、命中率统计这些控制点。
- * 手写之后三个问题的处理过程在代码里一眼可见,日志也能直接演示。
+ * <p>没有用 {@code @Cacheable}:注解的 TTL 只能全局配,做不了每 key 抖动,
+ * 也没有空值标记、互斥重建、命中率这些控制点。
  *
- * <p><b>Redis 只是加速器</b>:任何一步 Redis 异常都只打 warn 并降级为直查 DB,
- * 不向用户抛异常;Redis 没起时应用照常启动(见 {@link #checkRedisOnStartup()})。
+ * <p>Redis 只是加速器:任何一步异常都打 warn 并降级直查 DB,不向用户抛异常。
  */
 @Slf4j
 @Service
@@ -77,36 +68,31 @@ public class PackageCacheService {
     /** 详情缓存前缀。kj = 康检,按业务分前缀,redis-cli 里好筛,evictAll 也好 SCAN */
     private static final String DETAIL_KEY_PREFIX = "kj:pkg:detail:";
 
-    /** 互斥重建锁的前缀(和详情 key 分开,避免误删) */
+    /** 重建锁的前缀,与详情 key 分开,避免批量删除时误删 */
     private static final String LOCK_KEY_PREFIX = "kj:pkg:lock:";
 
-    /** 空标记:DB 里查不到时占位。用固定字符串而不是 null,是因为 Redis 里"没有 key"和"值是空"必须区分 */
+    /** 空标记:DB 查不到时占位。必须用固定字符串,因为 Redis 分不清"没有 key"和"值是空" */
     private static final String NULL_MARKER = "__NULL__";
 
-    /* ==================== 时间常量(为什么是这些值) ==================== */
+    /* ==================== 时间常量 ==================== */
 
     /**
-     * 重建锁的租期。
-     *
-     * <p>这里【显式】传 5 秒租期,等于关闭 Redisson 的看门狗自动续期。
-     * 原因是缓存重建是毫秒级任务,不需要续期;而显式租期能保证「持锁进程被 kill」
-     * 之后锁最多 5 秒自动消失,不会出现锁永远不释放、缓存永远重建不了。
-     *
-     * <p>反过来说:如果这是业务锁(比如「一人一单」),就该传 -1 让看门狗每 10 秒续一次,
-     * 否则业务跑超过租期,锁会在业务执行中途被释放。
+     * 重建锁租期,显式传值等于关闭 Redisson 看门狗自动续期。
+     * 缓存重建是毫秒级任务不需要续期,而显式租期能保证持锁进程被 kill 后锁最多 5 秒自动消失。
+     * 若换成业务锁(如"一人一单"),则必须传 -1 让看门狗续期,否则业务跑超租期时锁会中途释放。
      */
     private static final Duration LOCK_TTL = Duration.ofSeconds(5);
 
     /** 自旋间隔 20ms */
     private static final long SPIN_INTERVAL_MS = 20L;
 
-    /** 最多自旋 10 次 = 200ms。上限存在的意义:等不到就回源,保证接口响应时间不被无限拉长 */
+    /** 最多自旋 10 次 = 200ms。上限的意义是等不到就回源,不让接口响应时间被无限拉长 */
     private static final int SPIN_MAX_TIMES = 10;
 
     /**
-     * Redis 故障后的熔断窗口 30 秒:这段时间内不再访问 Redis。
-     * 为什么需要:lettuce 连接超时是 3 秒(application.yml),Redis 挂掉时如果每个请求都先试一次,
-     * 每个用户都要白等 3 秒 —— 那比"没有缓存"更糟。熔断后直接查库,Redis 恢复后自动再试。
+     * Redis 故障后的熔断窗口 30 秒。
+     * lettuce 连接超时是 3 秒,Redis 挂掉时如果每个请求都先试一次,每个用户都要白等 3 秒,
+     * 那比没有缓存更糟。熔断期内直接查库,恢复后自动重试。
      */
     private static final long REDIS_BREAKER_MS = 30_000L;
 
@@ -116,20 +102,8 @@ public class PackageCacheService {
     /** 与改造前 PackageService.detail 的文案保持一致,前端不用改 */
     private static final String NOT_FOUND_MSG = "套餐不存在或已下架";
 
-    /**
-     * 解锁说明:改用 Redisson 的 RLock 之后,不再需要手写「Lua 比较 value 再 DEL」。
-     *
-     * <p>Redisson 的 unlock 内部就是这段 Lua(比较 lockName + 线程标识再删),
-     * 而且额外解决了两个手写版做不到的事:
-     * ① 可重入 —— 同一线程重复加锁计数 +1,不会自己把自己锁死;
-     * ② 看门狗 —— 传 leaseTime 时关掉,不传时每 1/3 租期自动续期。
-     *
-     * <p>保留这段注释是为了说明「手写锁不是不能用,而是有两处坑要自己补」。
-     */
-
     /* ==================== 依赖 ==================== */
 
-    /** StringRedisTemplate 由 spring-boot-starter-data-redis 自动配置,存 JSON 字符串(不用 JDK 序列化) */
     private final StringRedisTemplate redis;
     /** Redisson 只用来拿可重入锁;普通读写仍走 StringRedisTemplate */
     private final RedissonClient redisson;
@@ -138,7 +112,7 @@ public class PackageCacheService {
     private final CategoryMapper categoryMapper;
     private final PackageCacheProperties properties;
 
-    /* ==================== 观测统计(只读 getter,给日志 / 调试看) ==================== */
+    /* ==================== 观测统计 ==================== */
 
     private final LongAdder hitCount = new LongAdder();
     private final LongAdder missCount = new LongAdder();
@@ -151,12 +125,8 @@ public class PackageCacheService {
     /* ==================== 对外 API ==================== */
 
     /**
-     * 套餐详情:缓存优先。
-     *
-     * <p>未命中的完整链路是「抢锁 → 双检 → 回源 → 写缓存」;
-     * 没抢到锁的线程自旋等待重建完成(最多 200ms),等不到就直接回源。
-     *
-     * <p>Redis 只当加速器:任何 Redis 异常都降级为直查 DB,异常不会抛给用户。
+     * 套餐详情:缓存优先。未命中走「抢锁 → 双检 → 回源 → 写缓存」,
+     * 没抢到锁的线程自旋等待重建完成,等不到就直接回源。
      */
     public PackageVo getDetail(Long id) {
         if (id == null) {
@@ -183,7 +153,7 @@ public class PackageCacheService {
 
         // ② 未命中 → 抢重建锁,只有拿到锁的线程回源
         String lockKey = lockKey(id);
-        String token = UUID.randomUUID().toString();    // 锁的持有者凭证,释放时用来确认"锁是我的"
+        String token = UUID.randomUUID().toString();
         LockState lock = tryLock(lockKey, token);
 
         if (lock == LockState.ACQUIRED) {
@@ -205,22 +175,22 @@ public class PackageCacheService {
                 log.info("[缓存] 抢到重建锁 {},回源 DB", lockKey);
                 return loadAndCache(id, key, start);
             } finally {
-                unlock(lockKey, token);     // 只删自己持有的锁(Lua 里比较 token)
+                unlock(lockKey, token);
             }
         }
 
         if (lock == LockState.UNAVAILABLE) {
-            // Redis 挂了:连锁都抢不了 —— 直接查库,宁可失去击穿保护,也不能让请求失败
+            // Redis 挂了连锁都抢不了,宁可失去击穿保护也不能让请求失败
             return loadFromDb(id);
         }
 
-        // ③ 没抢到锁(说明有线程正在回源):短暂自旋,等它把缓存写好
+        // ③ 没抢到锁:有线程正在回源,短暂自旋等它把缓存写好
         for (int i = 1; i <= SPIN_MAX_TIMES; i++) {
             if (!redisUsable()) {
-                break;                      // 等锁期间 Redis 挂了,没必要再干等
+                break;
             }
             if (!sleepQuietly(SPIN_INTERVAL_MS)) {
-                break;                      // 线程被中断,不再等
+                break;
             }
             CacheResult waited = readCache(key);
             if (waited.value() != null) {
@@ -237,20 +207,16 @@ public class PackageCacheService {
             }
         }
 
-        // ④ 等不到(持锁线程回源太慢 / 已经挂了):直接回源,并顺手把缓存补上。
-        //    这里【不返回旧值】—— 本项目的写操作是"删缓存"而不是"更新缓存",
-        //    key 走到这一步本来就是过期/被删了,没有旧值可以兜底;
-        //    宁可让这一个请求多打一次 DB,也不让线程继续干等(最多等 200ms)。
+        // ④ 等不到:直接回源。这里不返回旧值,因为本项目的写操作是删缓存而不是更新缓存,
+        //    走到这一步 key 本来就不存在,没有旧值可兜底;宁可多打一次 DB 也不让线程继续干等。
         log.warn("[缓存] 等待重建超时 {} 等待={}ms,降级回源", key, SPIN_MAX_TIMES * SPIN_INTERVAL_MS);
         return loadAndCache(id, key, start);
     }
 
     /**
      * 写操作后失效缓存(删除,不是更新)。
-     *
-     * <p>为什么删而不是写:并发下"先写库再写缓存"两个线程的到达顺序无法保证,
-     * 很容易把旧值写回缓存(经典的缓存双写不一致);删除是幂等的,
-     * 下一次读自然会回源到最新数据。
+     * 并发下"先写库再写缓存"两个线程的到达顺序无法保证,很容易把旧值写回缓存;
+     * 删除是幂等的,下一次读自然回源到最新数据。
      */
     public void evictDetail(Long id) {
         if (id == null) {
@@ -273,9 +239,8 @@ public class PackageCacheService {
 
     /**
      * 事务提交后再失效。create / update / delete 都在 @Transactional 里,
-     * 如果在提交前就删缓存,并发的读请求会在提交前回源,把【旧值】重新写进缓存,
-     * 之后 30 分钟都读到旧数据 —— 这种"删了又被旧值写回"的脏数据最难排查。
-     * 没有事务(单测直接调)时立刻删,行为不变。
+     * 提交前删缓存会让并发的读请求回源到旧值并写回缓存,之后整个 TTL 都读到脏数据。
+     * 没有事务(单测直接调)时立刻删。
      */
     public void evictDetailAfterCommit(Long id) {
         afterCommit(() -> evictDetail(id));
@@ -287,9 +252,9 @@ public class PackageCacheService {
     }
 
     /**
-     * 批量删除所有套餐详情缓存(管理端批量刷新用)。
-     * 用 SCAN 而不是 KEYS:KEYS 是全库阻塞的,O(key 数量) 会卡住整个 Redis;
-     * SCAN 是游标式分批遍历,单次只取一小批,对线上影响可忽略。
+     * 批量删除所有套餐详情缓存。
+     * 用 SCAN 而不是 KEYS:KEYS 全库阻塞,O(key 数量) 会卡住整个 Redis;
+     * SCAN 是游标式分批遍历,单次只取一小批。
      */
     public void evictAll() {
         if (!redisUsable()) {
@@ -323,22 +288,18 @@ public class PackageCacheService {
 
     /* ==================== 观测 ==================== */
 
-    /** 命中次数(只读) */
     public long getHitCount() {
         return hitCount.sum();
     }
 
-    /** 未命中次数(= 走了 DB 的次数)(只读) */
     public long getMissCount() {
         return missCount.sum();
     }
 
-    /** 空值命中次数(防穿透挡掉的请求数,只读) */
     public long getNullHitCount() {
         return nullHitCount.sum();
     }
 
-    /** 命中率 = 命中 / (命中 + 未命中 + 空值命中)(只读,给调试接口 / 压测脚本看) */
     public double getHitRate() {
         long hit = hitCount.sum();
         long total = hit + missCount.sum() + nullHitCount.sum();
@@ -358,10 +319,9 @@ public class PackageCacheService {
     /* ==================== 启动自检(Redis 挂了也要能启动) ==================== */
 
     /**
-     * 启动时 ping 一次 Redis,只是为了让"缓存是否可用"这件事在启动日志里一眼可见。
-     *
-     * <p>应用【不依赖】Redis 启动:spring-data-redis 是懒连接,连不上不影响启动;
-     * 这里即使失败也只打 warn,并顺手触发熔断,避免第一个用户请求白等 3 秒连接超时。
+     * 启动时 ping 一次 Redis,让"缓存是否可用"在启动日志里一眼可见。
+     * 应用不依赖 Redis 启动(spring-data-redis 是懒连接);失败也只打 warn 并触发熔断,
+     * 避免第一个用户请求白等 3 秒连接超时。
      */
     @EventListener(ApplicationReadyEvent.class)
     public void checkRedisOnStartup() {
@@ -380,8 +340,8 @@ public class PackageCacheService {
     /* ==================== 回源(真正的 DB 查询) ==================== */
 
     /**
-     * 回源:套餐 → 分类名 → 检查组/检查项(两跳 JOIN),这是 C 端最重的读,所以才值得缓存。
-     * 查不到 / 已下架统一抛业务异常,异常文案与改造前一致。
+     * 回源:套餐 → 分类名 → 检查组/检查项(两跳 JOIN),这是 C 端最重的读,才值得缓存。
+     * 查不到 / 已下架统一抛业务异常,文案与改造前一致。
      */
     private PackageVo loadDetailFromDb(Long id) {
         PackageEntity e = packageMapper.selectById(id);
@@ -398,11 +358,10 @@ public class PackageCacheService {
         }
         vo.setItems(items);
 
-        // 前端详情页要"套餐 → 检查组 → 检查项"三层结构,按 groupName 分组;
-        // LinkedHashMap 保证分组顺序 = SQL 里 ORDER BY g.sort 的顺序
+        // 详情页要"套餐 → 检查组 → 检查项"三层结构,LinkedHashMap 保证分组顺序 = SQL 的 ORDER BY g.sort
         Map<String, List<PackageItemVo>> grouped = new LinkedHashMap<>();
         for (PackageItemVo item : items) {
-            // 检查组名为空时兜底成"其他",避免前端渲染出没有标题的折叠面板
+            // 组名为空时兜底成"其他",避免前端渲染出没有标题的折叠面板
             String groupName = StringUtils.hasText(item.getGroupName()) ? item.getGroupName() : "其他";
             grouped.computeIfAbsent(groupName, name -> new ArrayList<>()).add(item);
         }
@@ -454,10 +413,7 @@ public class PackageCacheService {
 
     /**
      * 详情缓存 TTL = 基础 TTL + [0, 抖动上限] 的随机秒数。
-     *
-     * <p>为什么要抖动(防雪崩):如果一批 key 在同一个时间点写入(比如启动预热、批量刷新),
-     * 基础 TTL 又相同,它们会在同一秒集体过期,所有请求同时回源,DB 瞬间被打穿。
-     * 加上随机偏移后,过期时间被摊平成一个区间,峰值就被削掉了。
+     * 如果没有抖动,同一批写入的 key(预热、批量刷新)会在同一秒集体过期,所有请求同时回源。
      */
     private long detailTtlWithJitter() {
         long base = properties.detailTtlSeconds();
@@ -537,10 +493,7 @@ public class PackageCacheService {
 
     /* ==================== 互斥重建锁 ==================== */
 
-    /**
-     * 抢锁:Redisson RLock,带 waitTime=0(不等待,抢不到立刻返回 BUSY)。
-     * 返回 ACQUIRED 才回源;BUSY 表示有别人在重建;UNAVAILABLE 表示 Redis 不可用(降级直查库)。
-     */
+    /** 抢锁:waitTime=0,抢不到立刻返回 BUSY,不阻塞调用线程 */
     private LockState tryLock(String lockKey, String token) {
         if (!redisUsable()) {
             return LockState.UNAVAILABLE;
@@ -559,8 +512,7 @@ public class PackageCacheService {
     }
 
     /**
-     * 释放锁:交给 Redisson 的 unlock(内部也是「比较持有者再 DEL」的 Lua)。
-     * 必须先判断 isHeldByCurrentThread —— 锁可能已经因租期到期自动释放,
+     * 释放锁。必须先判 isHeldByCurrentThread:锁可能已因租期到期自动释放,
      * 这时再 unlock 会抛 IllegalMonitorStateException。
      */
     private void unlock(String lockKey, String token) {
@@ -585,9 +537,9 @@ public class PackageCacheService {
     }
 
     /**
-     * Redis 故障熔断:接下来 30 秒不再访问 Redis,请求直接走数据库。
-     * 这样 Redis 挂掉时用户只是"慢一点",而不是每个请求都等 3 秒连接超时;
-     * 30 秒后自动重新尝试,Redis 恢复后不需要重启应用。
+     * Redis 故障熔断:接下来 30 秒不再访问 Redis。
+     * 这样 Redis 挂掉时用户只是"慢一点",而不是每个请求都等满连接超时;
+     * 30 秒后自动重试,Redis 恢复后不需要重启应用。
      */
     private void markRedisDown(String scene, Exception e) {
         redisSkipUntil = System.currentTimeMillis() + REDIS_BREAKER_MS;

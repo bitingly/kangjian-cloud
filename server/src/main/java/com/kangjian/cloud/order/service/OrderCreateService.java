@@ -37,12 +37,12 @@ import java.util.stream.Collectors;
 /**
  * 提交订单。
  *
- * 设计要点:
- *  1) 商品来自【购物车勾选项】,金额由后端按套餐实时价计算 —— 前端传的商品/金额一律不信;
- *  2) 订单明细存【快照】(套餐名 + 单价),套餐日后改名调价不影响历史订单;
- *  3) 订单、明细、扣号源、清购物车 四步在同一个事务里 —— 要么全成,要么全不成;
- *  4) 幂等键 + 唯一索引 uk_order_customer_idem(customer_id, idempotent_key):
- *     同一用户重复提交只会产生一笔订单,不同用户用同一个 key 互不影响。
+ * <p>商品来自购物车勾选项,金额由后端按套餐实时价计算 —— 前端传的商品和金额一律不信。
+ * 订单明细存快照(套餐名 + 单价),套餐日后改名调价不影响历史订单。
+ * 订单、明细、核销优惠券、清购物车四步在同一事务里。
+ *
+ * <p>幂等键 + 唯一索引 uk_order_customer_idem(customer_id, idempotent_key):
+ * 同一用户重复提交只产生一笔订单,不同用户用同一个 key 互不影响。
  */
 @Slf4j
 @Service
@@ -73,10 +73,8 @@ public class OrderCreateService {
             throw new BizException("请求无效,请刷新页面后重试");
         }
 
-        // ① 幂等快查:已经下过单就直接返回那笔订单
-        // 必须带 customer_id:幂等键是前端生成的、接口是开放的,
-        //   不带 customer_id 的话用户 B 传一个和用户 A 相同的 key 就能拿到 A 的订单号/金额/状态。
-        //   索引也同步改成 (customer_id, idempotent_key) —— 见 V14__order_idem_customer_scoped.sql
+        // ① 幂等快查:已经下过单就直接返回那笔订单。
+        //    必须带 customer_id —— 幂等键是前端生成、接口是开放的,不带就可能拿到别人的订单。
         OrderEntity exist = orderMapper.selectOne(new LambdaQueryWrapper<OrderEntity>()
                 .eq(OrderEntity::getCustomerId, customerId)
                 .eq(OrderEntity::getIdempotentKey, idemKey)
@@ -149,21 +147,19 @@ public class OrderCreateService {
 
         // ⑥.5 核销优惠券
         //   放在插订单之后:核销要把 order_id 写进 mkt_coupon_user,能反查是哪笔订单用的券。
-        //   核销失败 → 抛业务异常 → 整个事务回滚(订单、明细、清购物车全部撤销),
-        //   不会出现"券扣了但订单没成"或"券没扣但订单成了"。
+        //   核销失败抛业务异常,整个事务回滚,不会出现"券扣了但订单没成"或反过来。
         if (order.getCouponId() != null) {
             consumeCoupon(order.getCouponId(), customerId, order.getId());
         }
 
-        // ⑦ 插明细(此时才能设 orderId)
+        // ⑦ 插明细(此时才有 orderId)
         for (OrderItemEntity item : items) {
             item.setOrderId(order.getId());
             orderItemMapper.insert(item);
         }
 
-                // ⑧ 下单不扣号源
-        //   理由:用户还没付款,占了号会让别人约不到,而超时关单还要把号还回去(容易漏)。
-        //   号源在【约号】时才扣(AppointmentCreateService),那里有"扣减失败就回滚整单"的完整校验。
+        // ⑧ 下单不扣号源:用户还没付款,占了号会让别人约不到,而超时关单还要把号还回去(容易漏)。
+        //    号源在约号时才扣,那里有"扣减失败就回滚整单"的完整校验。
         // ⑨ 清购物车勾选项(事务内:订单失败则购物车保留,用户可重试)
         cartQueryMapper.delete(new LambdaQueryWrapper<CartEntity>()
                 .eq(CartEntity::getCustomerId, customerId)
@@ -204,13 +200,11 @@ public class OrderCreateService {
 
     /**
      * 核销优惠券,基于 mkt_coupon_user 用户券实例。
-     * <p>
-     * 1. 原子条件更新:UPDATE ... SET status=1 WHERE coupon_id=? AND customer_id=? AND status=0,
-     *    影响行数 > 0 表示核销成功,并发下同一张券只会被改一次;
-     * 2. 影响行数为 0 时按"首次使用即领取"补发一张,受 per_limit 和发行量约束,再核销一次;
-     * 3. 仍为 0 行则抛业务异常,整个下单事务回滚。
-     * <p>
-     * 补发时撞 uk_coupon_customer_seq 不重试,让异常冒到全局处理器:
+     *
+     * <p>先原子条件更新(影响行数 > 0 即核销成功,并发下同一张券只会被改一次);
+     * 0 行时按"首次使用即领取"补发一张,再核销;仍为 0 则抛异常,整个下单事务回滚。
+     *
+     * <p>补发撞 uk_coupon_customer_seq 不重试,让异常冒到全局处理器:
      * 宁可让用户重试,也不能让同一张券被用两次。
      */
     private void consumeCoupon(Long couponId, Long customerId, Long orderId) {

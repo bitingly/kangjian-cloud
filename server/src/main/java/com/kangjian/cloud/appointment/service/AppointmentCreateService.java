@@ -33,17 +33,12 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * 约号(体检预约,实名制)。
  *
- * 业务:已支付订单 → 填体检人(姓名+身份证+手机号)+ 日期时段 → 扣号源 → 生成预约单 → 订单 1→2
+ * <p>业务:已支付订单 → 填体检人(姓名+身份证+手机号)+ 日期时段 → 扣号源 → 生成预约单 → 订单 1→2
  *
- * 要实名的原因：
- *   体检中心到店要用身份证核验"来的人就是预约的人",只有签到码不行 —— 谁都能拿着别人的码去
+ * <p>要实名是因为体检中心到店要用身份证核验"来的人就是预约的人",只凭签到码谁都能拿别人的码去。
  *
- * 关键点:
- *  ① 只有已支付订单能约;② 幂等按 order_id;
- *  ③ 订单 1→2 用条件更新【抢占】—— 一单只能被一个并发请求约走,这是防重复占号的第一道关;
- *  ④ 号源条件更新防超卖;
- *  ⑤ 同一体检人同一天同一门店不能重复预约(防重复占号);
- *  ⑥ 身份证只存脱敏值,不存明文。
+ * <p>并发与一致性上有四道关:只有已支付订单能约、订单 1→2 用条件更新抢占(一单只能被一个请求约走)、
+ * 号源条件更新防超卖、同一体检人同一天同一门店不能重复预约。身份证只存脱敏值。
  */
 @Slf4j
 @Service
@@ -74,9 +69,8 @@ public class AppointmentCreateService {
             throw new BizException("订单不存在");
         }
 
-        // ② 幂等:这单已经约过 → 返回那张预约单
-        // 只算"还有效"的预约(0待体检/1已完成/3已改约):已取消(2)的不算,
-        //   否则用户取消预约后想重新预约,会被幂等逻辑直接返回那张已取消的单
+        // ② 幂等:这单已经约过就返回那张预约单。只算"还有效"的预约,已取消的不算,
+        //    否则用户取消后想重新预约,会被幂等逻辑直接返回那张已取消的单
         AppointmentEntity exist = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, order.getId())
                 .in(AppointmentEntity::getStatus, AppointmentDuplicateChecker.ACTIVE_STATUS)
@@ -93,24 +87,17 @@ public class AppointmentCreateService {
 
         // ④ 抢占订单:1 已支付待约号 → 2 已预约待体检(CAS)
         //
-        // 为什么非有不可:② 是"先查后插",V9 又删掉了 uk_appt_order_item,
-        //   同一单的两个并发请求会同时查不到预约 → 各自扣一个号、各插一条预约单,
-        //   一次体检占掉两个号、(也算两次销量)。数据库里没有别的东西能阻止它。
-        //
-        // 条件更新把"这一单只能被一个请求约走"变成原子事实:
-        //   谁把它从 1 改成 2,谁才有资格继续扣号源、写预约单;
-        //   另一个 UPDATE 0 行 → 立刻放弃,号源一点不浪费。
-        //   放在扣号源【之前】,输的一方就不用先占了号再回滚。
-        //   后面任何一步失败(BizException / 号满 / 插单失败)都会连这次 UPDATE 一起回滚,
-        //   不会把订单卡在 2 上 —— 这正是它能替代 @Transactional 里"先查后插"的原因。
+        // 必须要有这一步:上面 ② 是"先查后插",V9 又删掉了 uk_appt_order_item,
+        // 同一单的两个并发请求会同时查不到预约,各自扣一个号、各插一条预约单 —— 数据库里没别的能阻止它。
+        // 条件更新把"这一单只能被一个请求约走"变成原子事实,谁改成功谁才有资格扣号源。
+        // 放在扣号源之前,输的一方就不用先占号再回滚;后续任一步失败都连这次 UPDATE 一起回滚。
         OrderEntity claim = new OrderEntity();
         claim.setStatus(2);
         int won = orderMapper.update(claim, new LambdaUpdateWrapper<OrderEntity>()
                 .eq(OrderEntity::getId, order.getId())
                 .eq(OrderEntity::getStatus, 1));
         if (won == 0) {
-            // 抢输了:对面的兄弟请求已经约走 —— 把它写下的预约单返回去,
-            // 用户连点两下只会看到一个结果,而不是"第一下成功、第二下报错"
+            // 抢输了:对面已经约走,把它写下的预约单返回去,用户连点两下只会看到一个结果
             AppointmentEntity winner = findActiveByOrderIdForUpdate(order.getId());
             if (winner != null) {
                 log.info("[预约] 并发抢占失败,返回已生成的预约 orderNo={} apptNo={}",
@@ -189,12 +176,9 @@ public class AppointmentCreateService {
 
     /**
      * 查这张订单"还有效"的预约(0 待体检 / 1 已完成 / 3 已改约),加锁读。
-     * <p>
-     * 只有并发抢占失败的那条分支用得上,而且必须加锁读:
-     * 本事务的读视图在方法开头读订单那一刻就固定了(REPEATABLE READ),
-     * 抢赢的一方是【之后】才提交的,普通 SELECT 用旧快照看不到它刚插入的预约单 ——
-     * 结果就是输的一方明明该返回那张单,却误报"状态已变化"。
-     * FOR UPDATE 是当前读,能拿到最新已提交版本。(此时对方已提交,不会真阻塞)
+     *
+     * <p>只有并发抢占失败的分支用得上,且必须加锁:本事务的读视图在方法开头读订单时就固定了
+     * (REPEATABLE READ),抢赢的一方是之后才提交的,普通 SELECT 用旧快照看不到它插入的预约单。
      */
     private AppointmentEntity findActiveByOrderIdForUpdate(Long orderId) {
         return appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
@@ -214,9 +198,8 @@ public class AppointmentCreateService {
     /**
      * 身份证脱敏:110101199003071234 → 110********1234。
      *
-     * 只留前 3 后 4,中间固定 8 个星号:落库长度恒为 15,不会超 member_id_card_mask VARCHAR(20)
-     * 绝不落明文(《个人信息保护法》把身份证算敏感个人信息);也不在这里校验 18 位,
-     *   护照/港澳台证件也要能填(见 AppointmentCreateDTO 的注释)
+     * <p>只留前 3 后 4、中间固定 8 个星号,落库长度恒为 15,不会超 member_id_card_mask VARCHAR(20)。
+     * 绝不落明文;也不在这里校验 18 位,护照/港澳台证件同样要能填。
      */
     static String maskIdCard(String idCard) {
         if (idCard == null) {

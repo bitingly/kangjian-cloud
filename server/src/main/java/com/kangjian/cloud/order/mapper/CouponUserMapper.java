@@ -7,21 +7,17 @@ import org.apache.ibatis.annotations.Update;
 
 /**
  * 用户券实例(mkt_coupon_user),只服务于下单核销。
- * <p>
- * 放在 order 包:本项目里唯一写入方是 OrderCreateService,商品域的 CouponService
+ *
+ * <p>放在 order 包:唯一写入方是 OrderCreateService,商品域的 CouponService
  * 只查券模板(mkt_coupon),不碰这张表。
- * <p>
- * 关键列:
- * coupon_id / customer_id / seq_no   uk_coupon_customer_seq(coupon_id, customer_id, seq_no)
- * status                               0 未用 1 已用 2 过期 3 锁定
- * order_id / used_time                 核销时回填,可反查订单
- * <p>
+ *
+ * <p>status:0 未用 / 1 已用 / 2 过期 / 3 锁定。
  * 核销一律用条件更新并检查影响行数,不用"先查再改":并发下只有一个 UPDATE 能命中。
  */
 public interface CouponUserMapper {
 
     /**
-     * 原子核销一张【该用户未使用】的券。
+     * 原子核销一张该用户未使用的券。
      *
      * @return 影响行数;0 = 这个用户没有可用的券(没领过 / 已经用掉了)
      */
@@ -39,13 +35,11 @@ public interface CouponUserMapper {
     int countOwned(@Param("couponId") Long couponId, @Param("customerId") Long customerId);
 
     /**
-     * 取消订单 / 退款成功时,把【这笔订单】核销掉的券还回去(status 1已用 → 0未用)。
+     * 取消订单 / 退款成功时,把这笔订单核销掉的券还回去(1 已用 → 0 未用)。
      *
-     * 条件里三样东西缺一不可:
-     *     order_id = ?  —— 只还这一笔订单用掉的券,不碰别的订单;
-     *     status   = 1  —— 只还"已使用"的,已过期(2)/ 锁定(3)的券不动;
-     *   SET 里把 order_id / used_time 清空,和"未用"状态保持一致。
-     * 幂等:第一次执行完这些行就是 status=0,再执行命中 0 行,取消重试不会多还。
+     * <p>条件里三样缺一不可:order_id 限定只还这一笔订单用掉的券;
+     * status = 1 只还"已使用"的,已过期 / 锁定不动;SET 里清空 order_id 与 used_time。
+     * 幂等:执行完这些行就是 status=0,再执行命中 0 行,取消重试不会多还。
      *
      * @return 影响行数;0 = 这笔订单没用过券(或已经还过了)
      */
@@ -57,7 +51,7 @@ public interface CouponUserMapper {
     /**
      * 发一张未使用的券给用户(seq_no 由调用方按 countOwned + 1 算)。
      * 撞 uk_coupon_customer_seq 说明并发时同一个 seq 被抢了,直接让异常冒出去,
-     *   由全局异常处理器转成"操作太快了,请稍后重试",整个下单事务回滚 —— 券不会被用两次。
+     * 由全局异常处理器转成"请稍后重试",整个下单事务回滚 —— 券不会被用两次。
      */
     @Insert("INSERT INTO mkt_coupon_user (coupon_id, customer_id, seq_no, status, expire_time, create_time) "
             + "VALUES (#{couponId}, #{customerId}, #{seqNo}, 0, #{expireTime}, NOW())")
