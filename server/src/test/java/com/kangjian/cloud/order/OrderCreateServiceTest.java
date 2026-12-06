@@ -18,6 +18,7 @@ import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
 import com.kangjian.cloud.product.store.entity.StoreEntity;
 import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import com.kangjian.cloud.security.UserContext;
+import com.kangjian.cloud.order.service.OrderDelayQueue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,6 +58,7 @@ class OrderCreateServiceTest {
     @Mock private CouponMapper couponMapper;
     @Mock private CouponUserMapper couponUserMapper;
     @Mock private ScheduleMapper scheduleMapper;
+    @Mock private OrderDelayQueue delayQueue;
 
     @InjectMocks private OrderCreateService service;
 

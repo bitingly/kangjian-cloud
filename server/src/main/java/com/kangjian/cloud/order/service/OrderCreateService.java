@@ -62,6 +62,8 @@ public class OrderCreateService {
     /** 用户券实例(核销用) */
     private final CouponUserMapper couponUserMapper;
     private final ScheduleMapper scheduleMapper;
+    /** 下单成功后把到期时间推进延迟队列,由它精准触发超时关单 */
+    private final OrderDelayQueue delayQueue;
 
     @Transactional(rollbackFor = Exception.class)
     public OrderVO createOrder(OrderCreateDTO dto) {
@@ -169,6 +171,12 @@ public class OrderCreateService {
 
         log.info("[订单] 创建成功 customer={} orderNo={} total={} discount={} pay={} items={}",
                 customerId, order.getOrderNo(), total, discount, payAmount, items.size());
+
+        // ⑩ 到期时间写进延迟队列:到期后由 OrderTimeoutService 精准触发关单。
+        //    入队失败不影响下单(内部已 catch),扫表任务会兜底。
+        delayQueue.push(order.getOrderNo(),
+                order.getExpireTime().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+
         return toVo(order);
     }
 
