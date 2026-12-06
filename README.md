@@ -38,7 +38,7 @@
 | 层 | 技术 |
 |---|---|
 | 后端 | Java 17、Spring Boot 3.5.16、MyBatis-Plus 3.5.9、Spring Validation |
-| 数据 | MySQL 8、Redis 7、Flyway |
+| 数据 | MySQL 8、Redis 7（StringRedisTemplate + Redisson）、Flyway |
 | 安全 | JWT、自定义拦截器、BCrypt、Redis 登录失败计数与 IP 限流 |
 | 支付 | 支付宝沙箱（电脑网站支付）+ Mock 渠道 |
 | 前端 | Vue 3、Element Plus、ECharts、Vite、Axios |
@@ -50,7 +50,7 @@
 
 ```
 kangjian-cloud/
-├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（187 个类，约 1.18 万行）
+├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（189 个类，约 1.21 万行）
 ├── web-c/      客户端：Vue 3 + Element Plus（14 个页面）
 ├── web-mis/    管理端：Vue 3 + Element Plus + ECharts（18 个页面）
 └── deploy/     Docker Compose 编排与部署脚本
@@ -67,7 +67,7 @@ com.kangjian.cloud
 ├── customer/      客户档案与地址
 ├── product/       分类、套餐、门店、排班、优惠券
 ├── cart/          购物车
-├── order/         下单、取消、查询、超时关单
+├── order/         下单、取消、查询、超时关单（延迟队列 + 扫表兜底）
 ├── payment/       渠道抽象、支付单、退款执行
 ├── appointment/   预约、改约、取消、重复校验
 ├── checkin/       签到核销与排队号
@@ -111,6 +111,12 @@ WHERE id = #{id} AND status = 1 AND booked + #{count} <= capacity
 
 核销支持 6 位签到码、完整预约单号、当日排队号三种输入。签到记录先加行锁再判状态，防止两个窗口同时核销；排队号取当日最大值加一，由唯一索引 `(store_id, checkin_date, queue_no)` 兜底，冲突时重试。
 
+**超时关单**
+
+下单时把到期时间写入 Redis ZSet（`kj:order:delay`，member 为订单号、score 为到期毫秒时间戳），后台每 10 秒取一次到期订单。取任务用一段 Lua 把 `ZRANGEBYSCORE` 与 `ZREM` 合成原子操作——分两步做的话，两个实例可能拿到同一批订单、重复关单。
+
+扫表保留为兜底，间隔从 60 秒放宽到 5 分钟，覆盖 Redis 宕机期间下的单、入队失败的单、队列数据被误删的单。两条路共用一个 `closeOne(orderNo)`，关单 SQL 带 `status = 待支付 AND pay_status = 未支付` 条件：用户刚好付款成功时更新 0 行，自动跳过，不会出现「钱收了单没了」。
+
 **退款三段事务**
 
 1. 事务内：`for update` 锁定订单，落退款单，状态置「处理中」
@@ -137,7 +143,7 @@ AdminCrudHandler     分页 / 详情 / 新增 / 修改 / 删除 五个动作 + �
 
 **缓存**
 
-套餐详情走 Redis 缓存，手写空值缓存防穿透、逻辑过期防击穿、随机 TTL 防雪崩；Redis 不可用时自动降级为直查数据库，不影响主流程。
+套餐详情走 Redis 缓存（手写 read-through，没用 `@Cacheable`，因为注解做不了「基础 TTL + 每 key 随机抖动」）：空值标记防穿透、TTL 随机抖动防雪崩、Redisson `RLock` 互斥重建防击穿。锁显式指定 5 秒租期、关闭看门狗——重建是毫秒级任务，要的是进程被 kill 后锁能自动消失，而不是无限续期；释放前先判 `isHeldByCurrentThread()`，避免租期已过时 unlock 抛异常。Redis 任意一步异常都只打 warn 并降级为直查数据库，接口不挂。
 
 **数据库版本化**
 
@@ -269,7 +275,7 @@ docker compose exec -T mysql \
 - 管理端只有角色字段区分（管理员 / 普通用户），未实现 RBAC 细粒度权限
 - 管理端修改套餐结构时，会为该套餐整体重建专属检查组，不做增量 diff
 - 未做压测，没有性能数据
-- 单元测试 38 个，覆盖下单、支付、预约、退款、套餐结构、报告生成；没有集成测试与 CI
+- 单元测试 40 个，覆盖下单、支付、预约、退款、套餐结构、报告生成；没有集成测试与 CI
 
 ---
 
