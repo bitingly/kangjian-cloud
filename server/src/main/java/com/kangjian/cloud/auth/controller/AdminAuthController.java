@@ -3,6 +3,7 @@ package com.kangjian.cloud.auth.controller;
 import com.kangjian.cloud.auth.service.AuthService;
 import com.kangjian.cloud.auth.vo.LoginVO;
 import com.kangjian.cloud.common.result.R;
+import com.kangjian.cloud.common.util.ClientIpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,15 +28,8 @@ public class AdminAuthController {
     @Operation(summary = "管理员登录")
     @PostMapping("/login")
     public R<LoginVO> login(@Valid @RequestBody AdminLoginDTO dto, HttpServletRequest request) {
-        return R.ok(authService.adminLogin(dto.getUsername().trim(), dto.getPassword(), clientIp(request)));
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return R.ok(authService.adminLogin(dto.getUsername().trim(), dto.getPassword(),
+                ClientIpUtil.resolve(request)));
     }
 
     @Data

@@ -112,6 +112,8 @@ kj:
     ttl-seconds: 300
     cooldown-seconds: 60
     max-attempts: 5
+    # 同一 IP 每分钟最多发几次:防「换邮箱遍历」式轰炸(会打爆 SMTP 配额甚至被封号)
+    ip-max-per-minute: ${EMAIL_CODE_IP_MAX_PER_MINUTE:10}
     return-mock-code: ${EMAIL_RETURN_MOCK_CODE:false}
   login:
     max-fail: 5
@@ -143,6 +145,9 @@ kj:
     #   要用真实支付宝,就在 application-local.yml 的 kj.pay 下写 channel: alipay(已配)
     #   或设环境变量 PAY_CHANNEL=alipay
     channel: ${PAY_CHANNEL:mock}
+    # 生产环境允许 mock 渠道吗?默认 false:prod + mock 会启动失败(fail-fast),
+    #   避免漏配 PAY_CHANNEL 时静默"点支付即成功"。演示部署显式设 true。
+    allow-mock-in-prod: ${PAY_ALLOW_MOCK_IN_PROD:false}
     # 支付完成后跳回的前端页面
     front-url: ${PAY_FRONT_URL:http://localhost:5173/orders}
     # 支付单超时(分钟)

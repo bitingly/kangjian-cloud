@@ -56,8 +56,11 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET}
-      # 演示环境保持 mock:点支付直接成功,不需要任何支付密钥
+      # 演示环境保持 mock:点支付直接成功,不需要任何支付密钥。
+      # prod + mock 默认会启动失败(防漏配静默 0 元入账),所以这里显式打开开关;
+      # 真实收款:改成 PAY_CHANNEL=alipay 并把下面这行删掉。
       PAY_CHANNEL: mock
+      PAY_ALLOW_MOCK_IN_PROD: "true"
       PAY_FRONT_URL: ${PUBLIC_URL}/orders
       LOG_PATH: /var/log/kangjian/cloud-server.log
       EMAIL_RETURN_MOCK_CODE: "false"

@@ -76,6 +76,15 @@ public class EmailCodeService {
     @Value("${kj.email-code.max-attempts:5}")
     private int maxAttempts;
 
+    /**
+     * 同一 IP 每分钟最多发几次验证码。
+     * <p>邮箱维度的 cooldown 挡不住「换邮箱遍历」:攻击者每换一个收件地址就能再发一封,
+     * 结果是任意邮箱被轰炸、SMTP 配额被打爆(QQ 邮箱日限几百封会直接封号)。
+     * 所以发送入口必须再按 IP 兜一层。
+     */
+    @Value("${kj.email-code.ip-max-per-minute:10}")
+    private int ipMaxPerMinute;
+
     @Value("${spring.mail.username:}")
     private String smtpUser;
 
@@ -107,7 +116,10 @@ public class EmailCodeService {
     }
 
     /** 发送验证码;返回验证码(仅 dev 且未配邮件时由控制层回显) */
-    public String send(String email) {
+    public String send(String email, String clientIp) {
+        // ① 先按 IP 限流:被限流的请求不消耗邮箱维度的冷却
+        checkIp(clientIp);
+
         String target = normalize(email);
 
         Boolean first = redis.opsForValue()
@@ -143,6 +155,26 @@ public class EmailCodeService {
             redis.delete(cooldownKey(target));
             redis.delete(codeKey(target));
             throw e;
+        }
+    }
+
+    /**
+     * 按 IP 限流(固定窗口 1 分钟)。
+     * <p>和 LoginAttemptService#checkIp 同一套写法:INCR 首次设置过期,超阈值直接拒绝。
+     * IP 为空(极端情况取不到)时跳过,不能让请求因为拿不到 IP 就发不了码。
+     */
+    private void checkIp(String clientIp) {
+        if (!StringUtils.hasText(clientIp)) {
+            return;
+        }
+        String key = "email-code:ip:" + clientIp;
+        Long n = redis.opsForValue().increment(key);
+        if (n != null && n == 1L) {
+            redis.expire(key, Duration.ofMinutes(1));
+        }
+        if (n != null && n > ipMaxPerMinute) {
+            log.warn("[验证码] IP 限流触发 ip={} 次数={}", clientIp, n);
+            throw new BizException("操作过于频繁,请稍后再试");
         }
     }
 

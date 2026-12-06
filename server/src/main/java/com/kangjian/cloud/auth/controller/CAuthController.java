@@ -7,6 +7,7 @@ import com.kangjian.cloud.auth.service.AuthService;
 import com.kangjian.cloud.auth.service.EmailCodeService;
 import com.kangjian.cloud.auth.vo.LoginVO;
 import com.kangjian.cloud.common.result.R;
+import com.kangjian.cloud.common.util.ClientIpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,9 +39,10 @@ public class CAuthController {
 
     @Operation(summary = "发送邮箱验证码")
     @PostMapping("/sms")
-    public R<Map<String, Object>> sendCode(@Valid @RequestBody SendCodeDTO dto) {
+    public R<Map<String, Object>> sendCode(@Valid @RequestBody SendCodeDTO dto, HttpServletRequest request) {
         String email = dto.getEmail().trim().toLowerCase(Locale.ROOT);
-        String code = emailCodeService.send(email);
+        // IP 一起传进去:同一邮箱有 60s 冷却,但换邮箱就能继续发 → 必须按 IP 兜一层
+        String code = emailCodeService.send(email, ClientIpUtil.resolve(request));
         boolean mailed = emailCodeService.mailEnabled();
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -63,14 +65,6 @@ public class CAuthController {
     @Operation(summary = "登录(邮箱或用户名 + 密码)")
     @PostMapping("/login")
     public R<LoginVO> login(@Valid @RequestBody LoginDTO dto, HttpServletRequest request) {
-        return R.ok(authService.passwordLogin(dto, clientIp(request)));
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return R.ok(authService.passwordLogin(dto, ClientIpUtil.resolve(request)));
     }
 }
