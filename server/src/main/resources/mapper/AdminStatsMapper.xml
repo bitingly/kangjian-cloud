@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  管理端统计 SQL:一切聚合下推到 MySQL。
+
+  两个约定:
+    ① deleted = 0 必须手写 —— 自动拼逻辑删除是 MP BaseMapper 的行为,手写 SQL 不走它;
+    ② 金额一律 COALESCE(...,0),否则"零订单"时 SUM 返回 NULL,前端会显示空白而不是 0。
+-->
+<mapper namespace="com.kangjian.cloud.admin.mapper.AdminStatsMapper">
+
+    <!-- 状态列表片段:营业额口径统一从这里取,避免每条 SQL 各写一遍漏掉某个状态 -->
+    <sql id="paidStatusIn"><foreach collection="statuses" item="s" open="(" separator="," close=")">#{s}</foreach></sql>
+
+    <!--
+      工作台:区间内订单笔数(全部状态)+ 营业额(仅 status IN 已支付态)。
+      用 CASE 把两个口径合成一条 SQL,避免"同一张表查两遍"。
+      走 idx_order_create_time。
+    -->
+    <select id="countAndPaidAmount" resultType="com.kangjian.cloud.admin.vo.StatSummaryVO">
+        SELECT COUNT(*) AS cnt,
+               COALESCE(SUM(CASE WHEN status IN <include refid="paidStatusIn"/> THEN pay_amount ELSE 0 END), 0) AS amt
+          FROM oms_order
+         WHERE deleted = 0
+        <if test="from != null">
+           AND create_time &gt;= #{from}
+        </if>
+        <if test="to != null">
+           AND create_time &lt; #{to}
+        </if>
+    </select>
+
+    <!-- 数据看板顶部:累计订单数与累计营业额 -->
+    <select id="sumPaidSummary" resultType="com.kangjian.cloud.admin.vo.StatSummaryVO">
+        SELECT COUNT(*) AS cnt,
+               COALESCE(SUM(pay_amount), 0) AS amt
+          FROM oms_order
+         WHERE deleted = 0
+           AND status IN <include refid="paidStatusIn"/>
+    </select>
+
+    <!--
+      近 7 日订单趋势:一条 GROUP BY 取代原来 for 循环里的 7 条 selectCount。
+      按 create_time 归组,口径与"今日订单"一致。
+      排序用 MIN(create_time) 而不是 label —— label 是字符串,跨年时 "12-31" > "01-01"。
+    -->
+    <select id="countOrderByDay" resultType="com.kangjian.cloud.admin.vo.StatTrendVO">
+        SELECT DATE_FORMAT(create_time, '%m-%d') AS label,
+               COUNT(*)                          AS cnt
+          FROM oms_order
+         WHERE deleted = 0
+           AND create_time &gt;= #{from}
+           AND create_time &lt; #{to}
+         GROUP BY label
+         ORDER BY MIN(create_time)
+    </select>
+
+    <!-- 近 6 个月金额趋势(label = yyyy-MM,字典序即时间序) -->
+    <select id="sumAmountByMonth" resultType="com.kangjian.cloud.admin.vo.StatTrendVO">
+        SELECT DATE_FORMAT(create_time, '%Y-%m') AS label,
+               COUNT(*)                          AS cnt,
+               COALESCE(SUM(pay_amount), 0)      AS amt
+          FROM oms_order
+         WHERE deleted = 0
+           AND status IN <include refid="paidStatusIn"/>
+           AND create_time &gt;= #{from}
+         GROUP BY label
+         ORDER BY label
+    </select>
+
+    <!--
+      套餐销量:订单明细按 package_name 快照聚合。
+      金额口径沿用 sub_price(单价),与改造前一致;排序与 TOP N 都交给 MySQL,
+      不再把全部明细行拉进 JVM 再分组排序。
+    -->
+    <select id="selectPackageRank" resultType="com.kangjian.cloud.admin.vo.StatItemVO">
+        SELECT i.package_name              AS name,
+               COUNT(*)                    AS cnt,
+               COALESCE(SUM(i.sub_price), 0) AS amt
+          FROM oms_order_item i
+          JOIN oms_order o ON o.id = i.order_id
+         WHERE o.deleted = 0
+           AND o.status IN <include refid="paidStatusIn"/>
+           AND i.package_name &lt;&gt; ''
+         GROUP BY i.package_name
+         ORDER BY amt DESC
+         LIMIT #{limit}
+    </select>
+
+    <!-- 门店销售:已支付订单按门店聚合;门店名由上层用门店表补,SQL 不掺展示文案 -->
+    <select id="selectStoreRank" resultType="com.kangjian.cloud.admin.vo.StatStoreVO">
+        SELECT store_id                    AS storeId,
+               COUNT(*)                    AS cnt,
+               COALESCE(SUM(pay_amount), 0) AS amt
+          FROM oms_order
+         WHERE deleted = 0
+           AND status IN <include refid="paidStatusIn"/>
+           AND store_id IS NOT NULL
+         GROUP BY store_id
+         ORDER BY amt DESC
+    </select>
+
+</mapper>
