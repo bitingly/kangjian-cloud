@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -32,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -116,6 +118,7 @@ class AppointmentCreateServiceTest {
     void scheduleFull_rejected() {
         given(orderMapper.selectOne(any())).willReturn(order(1));
         given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(1);   // 抢占成功
         given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
         given(scheduleMapper.selectOne(any())).willReturn(schedule());
         given(scheduleMapper.book(anyLong(), anyInt())).willReturn(0);   // 0 行 = 抢不到
@@ -124,6 +127,66 @@ class AppointmentCreateServiceTest {
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("已约满");
 
+        verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
+    }
+
+    // ---------------------------------------------------------------- 并发抢占(CAS)
+
+    @Test
+    @DisplayName("约号成功:先条件更新抢占订单,再扣号源、写预约单")
+    void create_claimsOrderBeforeBooking() {
+        given(orderMapper.selectOne(any())).willReturn(order(1));
+        given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(1);   // CAS 抢到
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
+        given(scheduleMapper.selectOne(any())).willReturn(schedule());
+        given(scheduleMapper.book(anyLong(), anyInt())).willReturn(1);
+
+        AppointmentVO vo = service.create(dto());
+
+        assertThat(vo).isNotNull();
+        // 顺序就是并发正确性:必须"先占单、再扣号"。
+        // 谁把 CAS 挪回方法末尾,这条立刻红。
+        InOrder inOrder = inOrder(orderMapper, scheduleMapper, appointmentMapper);
+        inOrder.verify(orderMapper).update(any(OrderEntity.class), any());
+        inOrder.verify(scheduleMapper).book(anyLong(), anyInt());
+        inOrder.verify(appointmentMapper).insert(any(AppointmentEntity.class));
+        // 订单状态只由这条 CAS 更新,末尾不该再有全字段回写(会覆盖并发的取消/退款)
+        verify(orderMapper, never()).updateById(any(OrderEntity.class));
+    }
+
+    @Test
+    @DisplayName("并发抢占失败:返回对手已生成的预约,不重复扣号源")
+    void create_lostRace_returnsWinnerAppointment() {
+        given(orderMapper.selectOne(any())).willReturn(order(1));
+        AppointmentEntity winner = new AppointmentEntity();
+        winner.setId(11L);
+        winner.setApptNo("AP20261206120000009");
+        winner.setMemberName("张三");
+        winner.setStatus(0);
+        // 第一次是②的幂等查询(查不到),第二次是抢输后的重查(查到对手写的单)
+        given(appointmentMapper.selectOne(any())).willReturn(null, winner);
+        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(0);   // CAS 抢输
+
+        AppointmentVO vo = service.create(dto());
+
+        assertThat(vo.getApptNo()).isEqualTo("AP20261206120000009");
+        verify(scheduleMapper, never()).book(anyLong(), anyInt());
+        verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
+    }
+
+    @Test
+    @DisplayName("订单状态被别的链路改掉:报状态变化,不扣号源")
+    void create_orderStatusChanged_rejected() {
+        given(orderMapper.selectOne(any())).willReturn(order(1));
+        given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(0);   // 抢输且无预约
+
+        assertThatThrownBy(() -> service.create(dto()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("订单状态已变化");
+
+        verify(scheduleMapper, never()).book(anyLong(), anyInt());
         verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
     }
 
