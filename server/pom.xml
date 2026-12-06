@@ -98,6 +98,14 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
+        <!-- Redisson:可重入分布式锁 + 看门狗续期。
+             只引 core 包,不用 redisson-spring-boot-starter —— 后者会接管连接配置,
+             覆盖掉 application.yml 里的 lettuce 连接池参数。 -->
+        <dependency>
+            <groupId>org.redisson</groupId>
+            <artifactId>redisson</artifactId>
+            <version>3.35.0</version>
+        </dependency>
         <!-- 邮件(发送验证码)——提供 JavaMailSender 与 jakarta.mail -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

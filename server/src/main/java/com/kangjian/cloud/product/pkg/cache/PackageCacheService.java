@@ -19,20 +19,21 @@ import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
@@ -49,8 +50,9 @@ import java.util.concurrent.atomic.LongAdder;
  * <ul>
  *   <li><b>穿透</b>:DB 查不到(不存在 / 已下架)时写入 {@link #NULL_MARKER},
  *       之后的同样请求在 TTL 内直接抛业务异常,一次 DB 都不打;</li>
- *   <li><b>击穿</b>:热点 key 过期瞬间用 {@code SETNX} 抢锁,只有一个线程回源写缓存,
- *       其余线程以 20ms 自旋等它(最多 200ms),等不到就直接回源,绝不长时间阻塞;</li>
+ *   <li><b>击穿</b>:热点 key 过期瞬间用 Redisson {@code RLock} 抢锁(显式 5 秒租期、
+ *       关闭看门狗),只有一个线程回源写缓存,其余线程以 20ms 自旋等它(最多 200ms),
+ *       等不到就直接回源,绝不长时间阻塞;</li>
  *   <li><b>雪崩</b>:TTL = 基础值 + 每 key 随机抖动,不会有一批 key 在同一秒集体失效。</li>
  * </ul>
  *
@@ -84,9 +86,14 @@ public class PackageCacheService {
     /* ==================== 时间常量(为什么是这些值) ==================== */
 
     /**
-     * 重建锁 TTL 5 秒。回源实测 48ms 左右,5 秒足够覆盖一次慢查询;
-     * 又不能太长 —— 持锁线程要是被 kill,别的线程最多等 5 秒就能抢到锁重新重建,
-     * 不会出现"锁永远不释放、缓存永远重建不了"。
+     * 重建锁的租期。
+     *
+     * <p>这里【显式】传 5 秒租期,等于关闭 Redisson 的看门狗自动续期。
+     * 原因是缓存重建是毫秒级任务,不需要续期;而显式租期能保证「持锁进程被 kill」
+     * 之后锁最多 5 秒自动消失,不会出现锁永远不释放、缓存永远重建不了。
+     *
+     * <p>反过来说:如果这是业务锁(比如「一人一单」),就该传 -1 让看门狗每 10 秒续一次,
+     * 否则业务跑超过租期,锁会在业务执行中途被释放。
      */
     private static final Duration LOCK_TTL = Duration.ofSeconds(5);
 
@@ -110,27 +117,22 @@ public class PackageCacheService {
     private static final String NOT_FOUND_MSG = "套餐不存在或已下架";
 
     /**
-     * 解锁脚本:比较 value 再删,保证"只删自己持有的锁"。
-     * 反例是直接 DEL —— 线程 A 的锁 5 秒到期自动释放、B 拿到了新锁,
-     * 这时 A 才执行 DEL,删掉的其实是 B 的锁,互斥当场失效。
-     * GET + DEL 放在一段 Lua 里由 Redis 单线程连续执行,中间插不进别的命令,所以是原子的。
+     * 解锁说明:改用 Redisson 的 RLock 之后,不再需要手写「Lua 比较 value 再 DEL」。
+     *
+     * <p>Redisson 的 unlock 内部就是这段 Lua(比较 lockName + 线程标识再删),
+     * 而且额外解决了两个手写版做不到的事:
+     * ① 可重入 —— 同一线程重复加锁计数 +1,不会自己把自己锁死;
+     * ② 看门狗 —— 传 leaseTime 时关掉,不传时每 1/3 租期自动续期。
+     *
+     * <p>保留这段注释是为了说明「手写锁不是不能用,而是有两处坑要自己补」。
      */
-    private static final DefaultRedisScript<Long> UNLOCK_SCRIPT;
-
-    static {
-        UNLOCK_SCRIPT = new DefaultRedisScript<>();
-        UNLOCK_SCRIPT.setResultType(Long.class);
-        UNLOCK_SCRIPT.setScriptText(
-                "if redis.call('GET', KEYS[1]) == ARGV[1] then\n" +
-                        "  return redis.call('DEL', KEYS[1])\n" +
-                        "end\n" +
-                        "return 0");
-    }
 
     /* ==================== 依赖 ==================== */
 
     /** StringRedisTemplate 由 spring-boot-starter-data-redis 自动配置,存 JSON 字符串(不用 JDK 序列化) */
     private final StringRedisTemplate redis;
+    /** Redisson 只用来拿可重入锁;普通读写仍走 StringRedisTemplate */
+    private final RedissonClient redisson;
     private final ObjectMapper objectMapper;
     private final PackageMapper packageMapper;
     private final CategoryMapper categoryMapper;
@@ -536,7 +538,7 @@ public class PackageCacheService {
     /* ==================== 互斥重建锁 ==================== */
 
     /**
-     * 抢锁:SETNX + 5 秒 TTL(value 是随机 UUID)。
+     * 抢锁:Redisson RLock,带 waitTime=0(不等待,抢不到立刻返回 BUSY)。
      * 返回 ACQUIRED 才回源;BUSY 表示有别人在重建;UNAVAILABLE 表示 Redis 不可用(降级直查库)。
      */
     private LockState tryLock(String lockKey, String token) {
@@ -544,8 +546,12 @@ public class PackageCacheService {
             return LockState.UNAVAILABLE;
         }
         try {
-            Boolean ok = redis.opsForValue().setIfAbsent(lockKey, token, LOCK_TTL);
-            return Boolean.TRUE.equals(ok) ? LockState.ACQUIRED : LockState.BUSY;
+            RLock lock = redisson.getLock(lockKey);
+            boolean ok = lock.tryLock(0, LOCK_TTL.toSeconds(), TimeUnit.SECONDS);
+            return ok ? LockState.ACQUIRED : LockState.BUSY;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return LockState.BUSY;
         } catch (RuntimeException e) {
             markRedisDown("加锁 " + lockKey, e);
             return LockState.UNAVAILABLE;
@@ -553,17 +559,21 @@ public class PackageCacheService {
     }
 
     /**
-     * 释放锁:用 Lua 比较 value 再 DEL,只删自己持有的锁(见 {@link #UNLOCK_SCRIPT})。
-     * 删失败也不影响业务:锁自带 5 秒 TTL,到点会自动消失。
+     * 释放锁:交给 Redisson 的 unlock(内部也是「比较持有者再 DEL」的 Lua)。
+     * 必须先判断 isHeldByCurrentThread —— 锁可能已经因租期到期自动释放,
+     * 这时再 unlock 会抛 IllegalMonitorStateException。
      */
     private void unlock(String lockKey, String token) {
         if (!redisUsable()) {
             return;
         }
         try {
-            redis.execute(UNLOCK_SCRIPT, List.of(lockKey), token);
+            RLock lock = redisson.getLock(lockKey);
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
         } catch (RuntimeException e) {
-            log.warn("[缓存] 释放锁失败(交给 TTL 自动过期) {} err={}", lockKey, e.getMessage());
+            log.warn("[缓存] 释放锁失败(交给租期自动过期) {} err={}", lockKey, e.getMessage());
             markRedisDown("释放锁 " + lockKey, e);
         }
     }
