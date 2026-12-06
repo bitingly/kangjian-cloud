@@ -3,10 +3,13 @@
 -- ============================================================
 -- 康检云 · 健康体检双系统  V1__init.sql
 -- MySQL 8.0.24 / utf8mb4 / InnoDB
+--
+-- 这里【不能】写 CREATE DATABASE / USE:
+--   建库由 docker-compose 的 MYSQL_DATABASE 或手工 CREATE DATABASE 完成,
+--   Flyway 只负责往「当前连接的库」里建表。
+--   一旦在脚本里 USE 一个固定库名,连到别的库(测试库、改过名的部署)时
+--   表会被悄悄建到那个写死的库里,而本库一张表都没有 —— V2 的 INSERT 随即报表不存在。
 -- ============================================================
-CREATE DATABASE IF NOT EXISTS `kangjian_cloud`
-  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-USE `kangjian_cloud`;
 
 -- ------------------------------------------------------------
 -- 一、系统域 sys_
