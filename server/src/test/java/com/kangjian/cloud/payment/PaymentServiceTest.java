@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -42,6 +43,8 @@ class PaymentServiceTest {
     @Mock private OrderItemMapper orderItemMapper;
     @Mock private Map<String, PaymentChannel> channels;
     @Mock private PayProperties properties;
+    /** 事务边界由 TransactionTemplate 显式打开;mock 掉管理器后 executeWithoutResult 照常执行业务体 */
+    @Mock private PlatformTransactionManager transactionManager;
 
     @InjectMocks private PaymentService service;
 
