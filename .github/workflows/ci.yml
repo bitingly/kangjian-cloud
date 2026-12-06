@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------------
+  # 后端:单测 + 并发集成测试
+  # ------------------------------------------------------------------
+  server:
+    name: server (JDK 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # 并发测试要真 MySQL:ScheduleConcurrencyTest 断言的是行锁行为,
+      # 换成 H2 或 mock 就没有意义了
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: kangjian_cloud_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Run tests
+        working-directory: server
+        env:
+          # 这两个环境变量同时被 Spring 和 ScheduleConcurrencyTest#databaseReachable 读取;
+          # 不设的话测试会认为「没有数据库」而整类跳过 —— CI 里跳过等于没测
+          TEST_DB_URL: jdbc:mysql://127.0.0.1:3306/kangjian_cloud_test?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true
+          TEST_DB_USER: root
+          TEST_DB_PASSWORD: root
+          TEST_REDIS_DB: '15'
+        run: mvn -B verify
+
+      - name: Upload surefire reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: server/target/surefire-reports/
+          retention-days: 7
+
+  # ------------------------------------------------------------------
+  # 前端:两个工程各自构建一次,确保 import 没坏、能打包
+  # ------------------------------------------------------------------
+  web:
+    name: web-${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web-c, web-mis]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+
+      - name: Install
+        working-directory: ${{ matrix.app }}
+        run: npm ci
+
+      - name: Build
+        working-directory: ${{ matrix.app }}
+        run: npm run build
