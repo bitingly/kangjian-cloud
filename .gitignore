@@ -50,3 +50,9 @@ _cache.log
 _noitems.log
 _repupload.log
 
+# ---------- 本地 AI 编码工具产物(技能缓存、会话记忆)----------
+.agents/
+.claude/
+.dsh/
+.workbuddy/
+
