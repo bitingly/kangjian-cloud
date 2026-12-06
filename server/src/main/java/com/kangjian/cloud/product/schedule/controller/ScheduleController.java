@@ -24,7 +24,6 @@ public class ScheduleController {
     private final ScheduleService scheduleService;
     @Operation(summary = "号源时段(按日期查询)")
     @GetMapping("/schedules")
-    // Controller:参数设为可选
     public R<List<ScheduleVo>> list(
             @RequestParam(required = false) Long packageId,
             @RequestParam(required = false) Long storeId,

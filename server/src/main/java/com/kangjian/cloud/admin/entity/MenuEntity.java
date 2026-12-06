@@ -39,7 +39,6 @@ public class MenuEntity extends BaseEntity {
 
     private String icon;
 
-    /** 排序 */
     private Integer sort;
 
     /** 是否显示:1 显示 0 隐藏 */

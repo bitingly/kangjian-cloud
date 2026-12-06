@@ -32,36 +32,27 @@ public class AuthInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException {
-        // ① 取 Header
         String header = request.getHeader("Authorization");
-
-        // ② 必须 Bearer 开头
         if (header == null || !header.startsWith("Bearer ")) {
             return unauthorized(response);
         }
 
-        // ③ 截出 token
         String token = header.substring("Bearer ".length()).trim();
 
-        // ④ 解析
         Claims claims = jwtUtil.parse(token);
         if (claims == null) {
             return unauthorized(response);
         }
 
-        // ⑤ 取身份(先不写 ThreadLocal)
         Long userId = jwtUtil.getUserId(claims);
         String role = jwtUtil.getRole(claims);
 
-        // ⑥ MIS 管理端:必须 role = admin(C 端 customer token 不能用管理接口)
-        //    注意顺序:preHandle 返回 false 时 Spring 不会回调 afterCompletion,
-        //    若先 set 再 403,userId 会残留在当前线程上,被后续"放行路径"的请求读到(串号)。
-        //    所以角色校验通过之后才写上下文。
+        // 角色校验通过之后才写上下文:preHandle 返回 false 时 Spring 不会回调 afterCompletion,
+        // 若先 set 再 403,userId 会残留在当前线程上,被后续"放行路径"的请求读到(串号)。
         if (isAdminApi(request) && !ADMIN_ROLE.equals(role)) {
             return forbidden(response);
         }
 
-        // ⑦ 校验通过,记到 ThreadLocal(afterCompletion 里统一 clear)
         UserContext.set(userId, role);
         return true;
     }

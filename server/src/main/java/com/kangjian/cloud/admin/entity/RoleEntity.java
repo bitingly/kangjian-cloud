@@ -25,7 +25,6 @@ public class RoleEntity extends BaseEntity {
     /** 数据范围:1 全部 2 本门店 3 本人 */
     private Integer dataScope;
 
-    /** 排序 */
     private Integer sort;
 
     /** 状态:1 启用 0 停用 */

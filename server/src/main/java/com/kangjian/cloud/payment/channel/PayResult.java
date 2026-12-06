@@ -13,10 +13,8 @@ import lombok.Getter;
 @Getter                                    // 生成 getType()/getFormHtml()/getPayUrl()/getSuccess()
 public class PayResult {
 
-    /** 返回形态。public:别的包(Service)可能要用到 */
     public enum Type { FORM, REDIRECT, DONE }
 
-    // 四个字段:创建后不可修改 -> final
     private final Type type;
 
     /** type=FORM 时有值;其它形态为 null */
@@ -26,7 +24,7 @@ public class PayResult {
     private final String payUrl;
 
     /**
-     * type=DONE 时有值(true/false);其它形态为 null(表示"不适用")
+     * type=DONE 时有值;其它形态为 null(表示"不适用")
      * 用包装类型 Boolean:因为要能表达"没有值"
      *   基础类型 boolean 只能 true/false,null 会被转成 false -> 语义错
      */
@@ -48,7 +46,6 @@ public class PayResult {
             throw new IllegalArgumentException("支付表单内容不能为空");
         }
         return new PayResult(Type.FORM, formHtml, null, null);
-        //                                  ↑payUrl  ↑success 不适用 -> null
     }
 
     /** 跳转支付(收银台链接 / 二维码页) */
@@ -57,7 +54,6 @@ public class PayResult {
             throw new IllegalArgumentException("支付跳转地址不能为空");
         }
         return new PayResult(Type.REDIRECT, null, payUrl, null);
-        //                                 ↑formHtml       ↑success
     }
 
     /** 渠道直接给出结果(MOCK,或主动查单已确认) */

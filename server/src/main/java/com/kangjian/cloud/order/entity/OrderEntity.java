@@ -78,7 +78,6 @@ public class OrderEntity extends BaseEntity {
     /** 取消原因 */
     private String cancelReason;
 
-    /** 备注 */
     private String remark;
 
     /** 幂等键(前端进入结算页生成一次,重复提交时复用) */

@@ -42,9 +42,7 @@ public class ScheduleEntity {
     /** 状态:1 可预约 0 停止预约 */
     private Integer status;
 
-    /** 创建时间 */
     private LocalDateTime createTime;
 
-    /** 更新时间 */
     private LocalDateTime updateTime;
 }

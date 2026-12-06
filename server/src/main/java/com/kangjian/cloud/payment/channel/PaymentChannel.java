@@ -3,12 +3,12 @@ package com.kangjian.cloud.payment.channel;
 import java.math.BigDecimal;
 
 public interface PaymentChannel {
-     // 渠道编码
-     String code();
-     // 支付
-     PayResult prepay(PayContext context);
-     // 支付结果查询
-     boolean queryPaid(String payNo);
+
+    String code();
+
+    PayResult prepay(PayContext context);
+
+    boolean queryPaid(String payNo);
 
     /**
      * 退款。
