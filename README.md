@@ -1,5 +1,6 @@
 # 康检云 · 健康体检预约平台
 
+[![CI](https://github.com/bitingly/kangjian-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/bitingly/kangjian-cloud/actions/workflows/ci.yml)
 ![Java](https://img.shields.io/badge/Java-17-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-green)
 ![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.9-blue)
@@ -50,7 +51,7 @@
 
 ```
 kangjian-cloud/
-├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（189 个类，约 1.21 万行）
+├── server/     后端：Spring Boot 3.5 + MyBatis-Plus + MySQL + Redis（191 个类，约 1.2 万行）
 ├── web-c/      客户端：Vue 3 + Element Plus（14 个页面）
 ├── web-mis/    管理端：Vue 3 + Element Plus + ECharts（18 个页面）
 └── deploy/     Docker Compose 编排与部署脚本
@@ -107,6 +108,16 @@ WHERE id = #{id} AND status = 1 AND booked + #{count} <= capacity
 
 判断与写入在同一条 SQL 中完成，靠行锁保证并发下不会超卖；影响行数为 0 即视为号源不足。
 
+这条结论不是推理出来的，是跑出来的。`ScheduleConcurrencyTest` 在真实 MySQL 上开 200 个线程同时抢同一个容量 100 的号源：
+
+```
+[EVIDENCE] 号源扣减 线程=200 容量=100 成功=100 失败=100 落库booked=100
+[EVIDENCE] 并发还号 尝试=40 成功=10 落库booked=0
+[EVIDENCE] 订单状态CAS 并发请求=50 抢到状态1->2的=1
+```
+
+换成「先 SELECT 判余量、再 UPDATE 扣减」的写法，判断与写入之间会出现窗口，同一批并发线程里就会有多个请求读到同一个「还剩 1 个」然后各扣一次——这正是本类要卡住的东西。
+
 **签到与排队**
 
 核销支持 6 位签到码、完整预约单号、当日排队号三种输入。签到记录先加行锁再判状态，防止两个窗口同时核销；排队号取当日最大值加一，由唯一索引 `(store_id, checkin_date, queue_no)` 兜底，冲突时重试。
@@ -147,7 +158,9 @@ AdminCrudHandler     分页 / 详情 / 新增 / 修改 / 删除 五个动作 + �
 
 **数据库版本化**
 
-Flyway 管理全部 DDL，当前 V1 → V18。空库启动自动建表并灌入演示数据，不需要手动执行 SQL。
+Flyway 管理全部 DDL，当前 V1 → V20。空库启动自动建表并灌入演示数据，不需要手动执行 SQL。
+
+迁移脚本里**不写 `CREATE DATABASE` / `USE`**：建库交给运行环境，Flyway 只往「当前连接的库」里建表。早期版本在 V1 里写死了 `USE kangjian_cloud`，导致连到任何别名的库（测试库、改过库名的部署）时表会被悄悄建到 `kangjian_cloud`，本库一张表都没有、V2 的 seed 随即报「表不存在」。这个问题已经修掉；从旧版本升级的开发机需要执行一次 `flyway repair`（见下方「从旧版本升级」）。
 
 ---
 
@@ -209,6 +222,29 @@ npm run dev        # http://127.0.0.1:5174
 
 ---
 
+## 测试
+
+```bash
+cd server
+mvn test          # 单元测试 + 并发集成测试
+```
+
+| 类别 | 数量 | 说明 |
+|---|---|---|
+| 单元测试 | 66 | 纯 Mockito 不启 Spring，毫秒级；覆盖下单、支付、预约、退款、套餐结构、报告生成、统计聚合 |
+| 并发集成测试 | 3 | 跑在真实 MySQL 上，验证号源不超卖、还号不减成负数、订单状态 CAS 只有一个赢家 |
+
+并发集成测试连的是 `kangjian_cloud_test` 库（不是开发库），需要本机有 MySQL 与 Redis。用环境变量可以指到别处：
+
+```bash
+TEST_DB_URL='jdbc:mysql://localhost:3306/kangjian_cloud_test?...' \
+TEST_DB_USER=root TEST_DB_PASSWORD=1234 TEST_REDIS_DB=15 mvn test
+```
+
+**没有可用数据库时该测试类会自动跳过**，不会让构建变红——也正因如此，CI 里必须把 `TEST_DB_URL` 指到服务容器，否则它会静默跳过、等于没测。`.github/workflows/ci.yml` 已经配好 MySQL 8 + Redis 7 服务容器：每次 push 跑 `mvn verify`，同时把两个前端各构建一次。
+
+---
+
 ## 部署
 
 `deploy/` 下是一套 Docker Compose 配置：
@@ -244,6 +280,26 @@ docker compose exec -T mysql \
 
 上线域名时在前面套一层 nginx 或 Caddy 做 TLS，反代到 80 与 8081，同时把 `.env` 的 `PUBLIC_URL` 改成 `https://域名`。
 
+### 从旧版本升级
+
+`V1__init.sql` 里删掉了写死的 `CREATE DATABASE` / `USE kangjian_cloud`（原因见上文「数据库版本化」），改了已执行过的迁移，Flyway 会报校验和不匹配：
+
+```
+Validate failed: Migration checksum mismatch for migration version 1
+```
+
+已有的库不需要重建，修一次校验和即可（只改 `flyway_schema_history` 里的记录，不动业务数据）：
+
+```bash
+cd server
+FLYWAY_URL='jdbc:mysql://127.0.0.1:3306/kangjian_cloud?useSSL=false&allowPublicKeyRetrieval=true' \
+FLYWAY_USER=root FLYWAY_PASSWORD=你的密码 \
+FLYWAY_LOCATIONS=filesystem:src/main/resources/db/migration \
+mvn org.flywaydb:flyway-maven-plugin:11.7.2:repair
+```
+
+全新部署（空库）不受影响。
+
 ---
 
 ## 接口约定
@@ -272,10 +328,10 @@ docker compose exec -T mysql \
 
 - 支付默认跑 `mock` 渠道，演示环境不会真实扣款；接支付宝沙箱需要自备密钥，回调地址必须公网可达
 - 报告以管理端上传的 PDF 原件为准，不接 LIS / 检验设备，没有真实检验数据
-- 管理端只有角色字段区分（管理员 / 普通用户），未实现 RBAC 细粒度权限
+- 管理端只有角色字段区分（管理员 / 普通用户），未实现接口级 RBAC 权限校验
 - 管理端修改套餐结构时，会为该套餐整体重建专属检查组，不做增量 diff
-- 未做压测，没有性能数据
-- 单元测试 40 个，覆盖下单、支付、预约、退款、套餐结构、报告生成；没有集成测试与 CI
+- **没做过压测**：并发测试验证的是「不出错」（不超卖、不重复），不是吞吐量，没有 QPS / P99 这类性能数据
+- 集成测试只有并发相关的 3 个用例，下单 / 支付 / 退款链路仍靠单测 + 手工回归
 
 ---
 
