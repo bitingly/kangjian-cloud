@@ -525,7 +525,7 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
      * 保存项级例外。
      *
      * <p>约定:dto 里有 {@code itemStates} 键 → 全量替换该套餐的例外;没有这个键 → 不碰例外。
-     * 前端还没做,所以现在所有保存请求都不会带这个键,行为与改造前完全一致。
+     * MIS 套餐编辑页已接入:勾选「本套餐不查」= state 0,「额外加项」= state 1,与 groups 同一次请求提交。
      *
      * <p>为什么没有 itemStates 时什么都不做(改造前会清空):{@link #saveGroups} 现在是按 code
      * 增量 diff,存活项的 id 不会变,旧例外仍然指向存在的项 —— 没理由清掉用户的配置。
@@ -651,8 +651,18 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
     }
 
     /**
-     * 例外回显:[{itemId, state}]。没有例外返回空数组(null 会让前端多写一层判空)。
-     * 按 itemId 升序,输出稳定,便于前端按 id 建 map。
+     * 例外回显:[{itemId, state, itemName, unit, refRange, groupName, groupId, missing}]。
+     * 没有例外返回空数组(null 会让前端多写一层判空)。按 itemId 升序,输出稳定。
+     *
+     * <p>为什么要补明细:编辑页要把 state=1 的「额外加项」列成表格(名字 / 单位 /
+     * 参考范围 / 所属组)让用户能删,只给 itemId 的话界面只能显示一串数字;
+     * state=0 也要能让人看懂被排除的是哪一项。
+     *
+     * <p>明细用 {@link PackageMapper#selectItemDetailsByIds} 按 itemId 一次批量取,
+     * 不在循环里逐条查(N+1);例外条数本来就是个位数,一次 IN 查询足够。
+     *
+     * <p>字典里查不到的项(检查项已被删、或历史脏数据)不能让编辑页直接打不开:
+     * 给 {@code missing=true}、其余字段 null,由前端标红提示用户移除这一条例外。
      */
     private List<Map<String, Object>> itemStatesOf(Long packageId) {
         List<PackageItemStateEntity> states = packageItemStateMapper.selectList(
@@ -662,14 +672,45 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
         if (states == null || states.isEmpty()) {
             return Collections.emptyList();
         }
-        List<Map<String, Object>> rows = new ArrayList<>(states.size());
+
+        // 先筛出能用的行并收集 itemId,再决定是否查明细(没有可用行就一条 SQL 都不打)
+        List<PackageItemStateEntity> valid = new ArrayList<>(states.size());
+        Set<Long> itemIds = new LinkedHashSet<>();
         for (PackageItemStateEntity state : states) {
             if (state == null || state.getItemId() == null || state.getState() == null) {
                 continue;
             }
+            valid.add(state);
+            itemIds.add(state.getItemId());
+        }
+        if (valid.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Map<Long, PackageItemDetailVo> details = new LinkedHashMap<>();
+        List<PackageItemDetailVo> found = packageMapper.selectItemDetailsByIds(itemIds);
+        if (found != null) {
+            for (PackageItemDetailVo item : found) {
+                if (item != null && item.getItemId() != null) {
+                    details.putIfAbsent(item.getItemId(), item);
+                }
+            }
+        }
+
+        List<Map<String, Object>> rows = new ArrayList<>(valid.size());
+        for (PackageItemStateEntity state : valid) {
+            PackageItemDetailVo detail = details.get(state.getItemId());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("itemId", state.getItemId());
             row.put("state", state.getState());
+            // 查不到 = 这一项已经不在检查项库(被删),字段给 null 而不是抛异常:
+            // 编辑页要能把它显示出来让用户删掉这条例外
+            row.put("itemName", detail == null ? null : detail.getItemName());
+            row.put("unit", detail == null ? null : detail.getUnit());
+            row.put("refRange", detail == null ? null : detail.getRefRange());
+            row.put("groupName", detail == null ? null : detail.getGroupName());
+            row.put("groupId", detail == null ? null : detail.getGroupId());
+            row.put("missing", detail == null);
             rows.add(row);
         }
         return rows;

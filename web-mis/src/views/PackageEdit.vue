@@ -43,10 +43,16 @@
               <span class="kj-muted" style="font-size: 12.5px">
                 {{ form.groups.length }} 组 / {{ itemCount }} 项
               </span>
+              <el-tag v-if="excludedCount" size="small" type="info" effect="plain">
+                本套餐不查 {{ excludedCount }} 项
+              </el-tag>
               <el-button size="small" type="primary" plain @click="openGroupPicker">+ 添加检查组</el-button>
             </div>
           </div>
           <div class="kj-card-body">
+            <div class="state-note">
+              勾选「本套餐不查」只影响本套餐，检查组本身不会变；上面「{{ form.groups.length }} 组 / {{ itemCount }} 项」仍是跟随检查组后的数量。
+            </div>
             <el-collapse v-model="activeGroups">
               <el-collapse-item v-for="(g, gi) in form.groups" :key="gi" :name="gi">
                 <template #title>
@@ -55,7 +61,8 @@
                   <el-tag v-if="g.owned === false" size="small" type="warning" effect="plain" style="margin-left: 6px">共享组 · 只读</el-tag>
                 </template>
                 <div v-if="g.owned === false" class="kj-muted" style="font-size: 12.5px; margin-bottom: 6px">
-                  共享检查组:所有引用它的套餐共用同一份内容。要改内容请到「检查组」管理,或删掉本组改用专属组。
+                  共享检查组：所有引用它的套餐共用同一份内容。要改内容请到「检查组」管理，或删掉本组改用专属组。
+                  组内增删项不可用，但「本套餐不查」可以单独勾选 —— 那只对本套餐生效，不影响其他套餐。
                 </div>
                 <div class="group-bar">
                   <span class="kj-muted" style="font-size: 12.5px">组名</span>
@@ -80,6 +87,17 @@
                         <el-option :value="3" label="文本" />
                         <el-option :value="4" label="图片" />
                       </el-select>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="本套餐不查" width="105" align="center">
+                    <template #default="{ row }">
+                      <!-- 本次刚加、还没保存的项没有 id，勾了也提交不上去：禁用并说明原因，不做两步保存 -->
+                      <el-tooltip v-if="!row.itemId" content="这一项还没保存，保存后再设置「本套餐不查」" placement="top">
+                        <span class="check-holder">
+                          <el-checkbox :model-value="row.excluded" disabled />
+                        </span>
+                      </el-tooltip>
+                      <el-checkbox v-else v-model="row.excluded" />
                     </template>
                   </el-table-column>
                   <el-table-column v-if="g.owned !== false" width="60">
@@ -117,6 +135,90 @@
               </el-collapse-item>
             </el-collapse>
           </div>
+        </div>
+
+        <div class="kj-card kj-mt">
+          <el-collapse v-model="extrasOpen" class="extras-collapse">
+            <el-collapse-item name="extras">
+              <template #title>
+                <span class="group-title">额外加项</span>
+                <span class="extras-count">（仅本套餐，+{{ extras.length }} 项）</span>
+              </template>
+              <div class="extras-tip">
+                这些检查项只加进本套餐，不会影响它们所属的检查组，也不影响别的套餐；保存后生效。
+              </div>
+
+              <el-table
+                v-if="extras.length"
+                :data="extras"
+                size="small"
+                border
+                :row-class-name="extraRowClass"
+              >
+                <el-table-column label="检查项" min-width="150">
+                  <template #default="{ row }">
+                    <template v-if="row.missing">
+                      <span class="missing-text">{{ row.itemName || '（已被删除的检查项）' }}</span>
+                      <el-tag size="small" type="danger" effect="plain" style="margin-left: 6px">该检查项已被删除，请移除</el-tag>
+                    </template>
+                    <span v-else>{{ row.itemName }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="单位" width="85">
+                  <template #default="{ row }">{{ row.unit || '—' }}</template>
+                </el-table-column>
+                <el-table-column label="参考范围" min-width="110">
+                  <template #default="{ row }">{{ row.refRange || '—' }}</template>
+                </el-table-column>
+                <el-table-column label="所属组" min-width="120">
+                  <template #default="{ row }">
+                    <span>{{ row.groupName || '—' }}</span>
+                    <el-tag
+                      v-if="extraInFollowedGroup(row)"
+                      size="small"
+                      type="warning"
+                      effect="plain"
+                      style="margin-left: 6px"
+                    >
+                      本套餐已跟随该组，请移除
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column width="60">
+                  <template #default="scope">
+                    <el-button text type="danger" size="small" @click="removeExtra(scope.$index)">删</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <div v-else class="extras-empty">这个套餐不需要额外的检查项时可以留空</div>
+
+              <div class="add-row">
+                <el-select
+                  v-model="extraPick"
+                  multiple
+                  filterable
+                  collapse-tags
+                  collapse-tags-tooltip
+                  placeholder="从检查项库选择要额外加进本套餐的项目，可多选"
+                  size="small"
+                  style="flex: 1; min-width: 220px"
+                >
+                  <el-option-group v-for="grp in extraOptions" :key="grp.name" :label="grp.name">
+                    <el-option
+                      v-for="it in grp.items"
+                      :key="it.itemId"
+                      :label="itemLabel(it)"
+                      :value="it.itemId"
+                    />
+                  </el-option-group>
+                </el-select>
+                <el-button size="small" type="primary" @click="addExtras">添加</el-button>
+              </div>
+              <div class="extras-tip" style="margin: 6px 0 0">
+                已在套餐检查组里的项目不会出现在这里 —— 它们跟随所在的检查组，不需要重复登记；确实不想查，就在检查组里勾「本套餐不查」。
+              </div>
+            </el-collapse-item>
+          </el-collapse>
         </div>
       </el-col>
     </el-row>
@@ -203,6 +305,22 @@ const form = reactive({
 const newItem = reactive({})
 const itemCount = computed(() => form.groups.reduce((s, g) => s + g.items.length, 0))
 
+// 项级例外：本套餐对检查项的两类差异 ——「本套餐不查」和「额外加项」。
+// 两者都只改动本套餐，检查组本身不变；与 groups 在同一次保存里一起提交。
+const extras = ref([]) // 额外加项：只存 itemId + 展示用明细（名字/单位/参考范围/组名）
+const extraPick = ref([]) // 加项下拉里暂存的选中项
+const extrasOpen = ref(['extras'])
+const excludedCount = computed(() => {
+  let n = 0
+  for (const g of form.groups) {
+    for (const it of g.items) {
+      // 只有已入库（有 itemId）的行才会真正提交，计数也只算这些，和保存结果一致
+      if (it.excluded && it.itemId) n++
+    }
+  }
+  return n
+})
+
 // 可复用的检查项库：公共检查组下的项，加进套餐时一并带出单位 / 参考范围 / 类型
 const libraryItems = ref([])
 const picked = reactive({})
@@ -222,6 +340,94 @@ function itemLabel(it) {
   if (it.unit) parts.push(it.unit)
   if (it.refRange) parts.push(it.refRange)
   return parts.join(' · ')
+}
+
+// 本套餐已经跟随的检查组 id（共享组也带 groupId）。
+// 这些组里的项不能登记为「额外加项」——那等于同一项既跟随又额外加一遍，保存会被拒。
+const followedGroupIds = computed(() => {
+  const ids = new Set()
+  for (const g of form.groups) {
+    if (g.groupId !== null && g.groupId !== undefined) ids.add(Number(g.groupId))
+  }
+  return ids
+})
+
+// 加项可选范围：
+//   ① 所属检查组已被本套餐跟随的项不列（后端会拒，3b 规则）
+//   ② 已经在加项列表里的项不列
+//   ③ 名字已经出现在本套餐检查项里的不列 —— 「+ 添加检查组」是把公共组【复制】成新组，
+//      复制出来的组 id 与原公共组不同，只按 groupId 过滤时，同一个公共组的项还能再被选成加项，
+//      结果套餐里出现两个同名项。按项名兜一层，比按组名可靠（组名可能被改过）。
+const extraOptions = computed(() => {
+  const inExtras = new Set(extras.value.map((x) => Number(x.itemId)))
+  const existingNames = new Set()
+  for (const g of form.groups) {
+    for (const it of g.items) {
+      const name = String(it.name || '').trim()
+      if (name) existingNames.add(name)
+    }
+  }
+  return libraryGroups.value
+    .map((grp) => ({
+      name: grp.name,
+      items: grp.items.filter(
+        (it) =>
+          !inExtras.has(Number(it.itemId)) &&
+          !followedGroupIds.value.has(Number(it.groupId)) &&
+          !existingNames.has(String(it.name || '').trim())
+      ),
+    }))
+    .filter((grp) => grp.items.length)
+})
+
+function extraInFollowedGroup(row) {
+  if (row.missing || row.groupId === null || row.groupId === undefined) return false
+  return followedGroupIds.value.has(Number(row.groupId))
+}
+
+function extraRowClass({ row }) {
+  if (row.missing) return 'extra-row-missing'
+  if (extraInFollowedGroup(row)) return 'extra-row-clash'
+  return ''
+}
+
+function removeExtra(index) {
+  extras.value.splice(index, 1)
+}
+
+function addExtras() {
+  if (!extraPick.value.length) return ElMessage.warning('请先选择要加进本套餐的检查项')
+  const byId = new Map(libraryItems.value.map((it) => [Number(it.itemId), it]))
+  let added = 0
+  const existingNames = new Set()
+  for (const g of form.groups) {
+    for (const row of g.items) {
+      const name = String(row.name || '').trim()
+      if (name) existingNames.add(name)
+    }
+  }
+  for (const id of extraPick.value) {
+    const it = byId.get(Number(id))
+    if (!it) continue
+    // 兜底：防止下拉数据过期（用户先在下面检查组里加了同名项）时重复添加
+    if (existingNames.has(String(it.name || '').trim())) continue
+    // 兜底：组已被本套餐跟随时不添加（下拉里已经过滤掉，这里防一手选中后组被加上）
+    if (followedGroupIds.value.has(Number(it.groupId))) continue
+    if (extras.value.some((x) => Number(x.itemId) === Number(it.itemId))) continue
+    extras.value.push({
+      itemId: it.itemId,
+      itemName: it.itemName || '',
+      unit: it.unit || '',
+      refRange: it.refRange || '',
+      groupId: it.groupId ?? null,
+      groupName: it.groupName || '',
+      missing: false,
+    })
+    added++
+  }
+  extraPick.value = []
+  if (added) ElMessage.success(`已加入 ${added} 个加项`)
+  else ElMessage.info('没有可加入的项目')
 }
 
 // 添加检查组：优先从公共组复制，也允许新建空组
@@ -323,8 +529,50 @@ function removeItem(gi, ii) {
   form.groups[gi].items.splice(ii, 1)
 }
 
+// 回显项级例外：state=0 → 在对应的基线项上勾「本套餐不查」；state=1 → 进加项列表。
+// itemStates 缺失 / 空数组 = 完全跟随检查组：一个都不勾、加项列表为空。
+function resetItemStates(states) {
+  const rows = Array.isArray(states) ? states : []
+  const excluded = new Set(
+    rows
+      .filter((s) => s && Number(s.state) === 0 && s.itemId !== null && s.itemId !== undefined)
+      .map((s) => Number(s.itemId))
+  )
+  for (const g of form.groups) {
+    for (const it of g.items) {
+      it.excluded =
+        it.itemId !== null && it.itemId !== undefined && excluded.has(Number(it.itemId))
+    }
+  }
+  extras.value = rows
+    .filter((s) => s && Number(s.state) === 1 && s.itemId !== null && s.itemId !== undefined)
+    .map((s) => ({
+      itemId: s.itemId,
+      itemName: s.itemName || '',
+      unit: s.unit || '',
+      refRange: s.refRange || '',
+      groupId: s.groupId ?? null,
+      groupName: s.groupName || '',
+      // 检查项库里已经查不到这一项（被删除了）：仍然显示出来，让用户手动移除
+      missing: s.missing === true,
+    }))
+  extraPick.value = []
+}
+
 async function onSave() {
   if (!form.name) return ElMessage.warning('请填写套餐名称')
+  // 检查项库里已经不存在的加项：保存只会失败，先把人拦在界面上（表格里已经标红要求移除）
+  const gone = extras.value.filter((x) => x.missing)
+  if (gone.length) {
+    const names = gone.map((x) => `「${x.itemName || '未知检查项'}」`).join('、')
+    return ElMessage.warning(`额外加项 ${names} 已被删除，请先在「额外加项」里移除后再保存`)
+  }
+  // 加项所属的检查组已经进了本套餐：同一项不能既跟随又加项，保存也会被拒
+  const clash = extras.value.filter((x) => extraInFollowedGroup(x))
+  if (clash.length) {
+    const names = clash.map((x) => `「${x.itemName}」`).join('、')
+    return ElMessage.warning(`额外加项 ${names} 的检查组已在本套餐里，请先在「额外加项」里移除后再保存`)
+  }
   saving.value = true
   try {
     const payload = {
@@ -332,6 +580,22 @@ async function onSave() {
       groupCount: form.groups.length,
       itemCount: itemCount.value,
     }
+    // 项级例外与结构同一次提交：勾了「本套餐不查」的基线项 + 额外加项。
+    // 本次新加、还没入库的项没有 itemId，提交不了，「不查」勾选也一直是禁用的，不需要两步保存。
+    const itemStates = []
+    for (const g of form.groups) {
+      for (const it of g.items) {
+        if (it.excluded && it.itemId) itemStates.push({ itemId: it.itemId, state: 0 })
+      }
+    }
+    for (const ex of extras.value) {
+      if (ex.itemId) itemStates.push({ itemId: ex.itemId, state: 1 })
+    }
+    // 与保存侧的上限一致（200 条）：在这里就提示，不用等保存被拒
+    if (itemStates.length > 200) {
+      return ElMessage.warning(`「本套餐不查」和「额外加项」合计最多 200 项，当前 ${itemStates.length} 项，请减少后再保存`)
+    }
+    payload.itemStates = itemStates
     if (isNew.value) await crud.create('package', payload)
     else await crud.update('package', route.params.id, payload)
     ElMessage.success('保存成功')
@@ -380,6 +644,8 @@ onMounted(async () => {
     if (!form.groups.length) {
       form.groups = [{ name: '一般检查', items: [] }]
     }
+    // 项级例外回显：必须在 form.groups 回填之后（要在基线项上按 itemId 找行打勾）
+    resetItemStates(data.itemStates)
     // 老数据的分类可能已下线或改名,兜底到第一个可选值,避免下拉显示空白
     if (!categories.value.includes(form.category)) {
       form.category = categories.value[0] || form.category
@@ -395,6 +661,22 @@ onMounted(async () => {
 .head-actions { display: flex; align-items: center; gap: 10px; }
 .group-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .add-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+/* 项级例外 */
+.state-note { font-size: 12.5px; color: #8a94a6; margin-bottom: 10px; }
+.check-holder { display: inline-block; }
+.extras-collapse { border: none; }
+.extras-collapse :deep(.el-collapse-item__header) { padding: 0 16px; font-size: 14px; }
+.extras-collapse :deep(.el-collapse-item__content) { padding: 4px 16px 16px; }
+.extras-count { margin-left: 8px; font-size: 12.5px; font-weight: 400; color: #8a94a6; }
+.extras-tip { font-size: 12.5px; color: #8a94a6; margin-bottom: 10px; }
+.extras-empty {
+  padding: 18px 0; text-align: center; color: #b4bcc9; font-size: 13px;
+  border: 1px dashed #e8ebf0; border-radius: 8px;
+}
+.missing-text { color: #f56c6c; }
+/* 行高亮：Element Plus 的单元格自带底色，只染 tr 看不出来，要落到 td 上 */
+:deep(.extra-row-missing td.el-table__cell) { background: #fef0f0; }
+:deep(.extra-row-clash td.el-table__cell) { background: #fdf6ec; }
 .picker-tip { font-size: 12.5px; color: #8a94a6; margin-bottom: 10px; }
 .picker-empty { padding: 24px 0; text-align: center; color: #b4bcc9; font-size: 13px; }
 .picker-item {
