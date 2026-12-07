@@ -1,7 +1,7 @@
 <template>
   <div class="kj-container">
     <h1 class="kj-page-title">我的报告</h1>
-    <p class="kj-page-sub">报告由体检机构出具,管理端上传 PDF 原件后即可下载</p>
+    <p class="kj-page-sub">体检完成后医生逐项录入结果,审核出报告即可在这里查看,也可导出 Excel 留档</p>
 
     <div v-loading="loading" class="kj-card">
       <el-table v-if="list.length" :data="list">
@@ -13,23 +13,29 @@
             <el-tag :type="statusType(row.status)" effect="light">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="报告文件" min-width="180" show-overflow-tooltip>
+        <el-table-column label="异常项" width="90" align="center">
           <template #default="{ row }">
-            <span v-if="row.fileName" class="kj-mono">{{ row.fileName }}</span>
-            <span v-else class="kj-muted">尚未上传</span>
+            <span v-if="row.status === '已审核' && row.abnormalCount > 0" class="abnormal-count">
+              {{ row.abnormalCount }}
+            </span>
+            <span v-else class="kj-muted">—</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="220">
           <template #default="{ row }">
-            <el-button text type="primary" size="small" @click="$router.push(`/reports/${row.id}`)">查看报告</el-button>
+            <el-button text type="primary" size="small" @click="$router.push(`/reports/${row.id}`)">
+              查看报告
+            </el-button>
             <el-button
               text
               type="primary"
               size="small"
-              :disabled="!row.fileName"
-              :title="row.fileName ? '' : '报告尚未上传,请联系体检机构'"
-              @click="onDownload(row)"
-            >下载报告(PDF)</el-button>
+              :disabled="row.status !== '已审核'"
+              :title="row.status === '已审核' ? '' : '报告审核后才能导出'"
+              @click="onExport(row)"
+            >
+              导出 Excel
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -41,27 +47,23 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { listReports, downloadReport } from '@/api/report'
+import { listReports, exportReportExcel } from '@/api/report'
 import { saveResponseAsFile } from '@/utils/download'
 import { statusType } from '@/utils/format'
 
 const loading = ref(false)
 const list = ref([])
 
-/** 下载体检机构出具的 PDF 原件(带 token 取二进制,不能 window.open) */
-async function onDownload(row) {
-  if (!row.fileName) {
-    ElMessage.warning('报告尚未上传,请联系体检机构')
-    return
-  }
+/** 导出结构化 xlsx:后端只放行已审核的报告,失败时会把 JSON 错误包成 Blob */
+async function onExport(row) {
   try {
-    const blob = await downloadReport(row.id)
-    const res = await saveResponseAsFile(blob, row.fileName)
+    const blob = await exportReportExcel(row.id)
+    const res = await saveResponseAsFile(blob, `${row.reportNo || 'report'}-体检报告.xlsx`)
     if (!res.ok) {
       ElMessage.error(res.msg)
       return
     }
-    ElMessage.success(`开始下载:${row.fileName}`)
+    ElMessage.success('开始下载结构化报告')
   } catch (e) {
     /* 网络 / 登录问题已由 request.js 统一提示 */
   }
@@ -77,3 +79,10 @@ onMounted(async () => {
   }
 })
 </script>
+
+<style scoped>
+.abnormal-count {
+  color: var(--el-color-danger);
+  font-weight: 600;
+}
+</style>

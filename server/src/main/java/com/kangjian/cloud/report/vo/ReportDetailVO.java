@@ -9,10 +9,11 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 报告详情 = 报告基本信息 + 报告文件。
- * <p>
- * 报告内容一律以管理端上传的 PDF 原件为准,系统不再生成/返回检查项结果;
- * items 字段保留(恒为空列表)只为兼容历史前端,不要再用它渲染任何明细或结论。
+ * C 端报告详情 = 报告信息 + 结构化检查项 + 结论。
+ *
+ * <p>报告只有一种形态:医生逐项录入、审核后生成的结构化结果。
+ * 审核前 {@code items} 为空、{@code audited} 为 false —— 草稿不给客户看,
+ * 页面按此显示"报告生成中"。PDF 原件已下线,不再有"只看原件"的分支。
  */
 @Data
 @Builder
@@ -26,14 +27,33 @@ public class ReportDetailVO {
     private String packageName;
     private String customerName;
     private String examDate;
-    private String status;
-    private Integer statusCode;
 
-    @Schema(description = "报告文件名(管理端上传的 PDF 原始文件名;没上传时为 null)")
-    private String fileName;
+    @Schema(description = "状态文字:未开始 / 录入中 / 待审核 / 已审核")
+    private String status;
+
+    @Schema(description = "状态码 0未开始 1录入中 2待审核 3已审核")
+    private Integer statusCode;
 
     private String generatedTime;
 
-    @Schema(description = "已停用:恒为空列表,报告明细已改由管理端上传的 PDF 原件承载")
+    @Schema(description = "总检结论")
+    private String conclusion;
+
+    @Schema(description = "健康建议")
+    private String advice;
+
+    @Schema(description = "主检医生")
+    private String examDoctor;
+
+    @Schema(description = "异常项数")
+    private Integer abnormalCount;
+
+    @Schema(description = "检查项总数")
+    private Integer totalCount;
+
+    @Schema(description = "是否已审核出报告(已审核才能导出 xlsx)")
+    private Boolean audited;
+
+    @Schema(description = "检查项明细;未审核时为空列表")
     private List<ReportItemVO> items;
 }

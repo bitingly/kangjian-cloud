@@ -12,11 +12,13 @@ import java.time.LocalDateTime;
  * 表里没有 deleted 列 → 不继承 BaseEntity(报告是结果数据,不做逻辑删除)
  * uk_report_exam:一次体检记录只产生一份报告
  *
- * <p>报告文件由<b>体检机构出具、管理端上传 PDF</b>,系统不再拼文本/生成 docx/PDF:
- * <ul>
- *   <li>filePath / fileName / fileSize / uploadedBy / uploadedTime —— 上传后的文件元数据</li>
- *   <li>fileId 是改造前的占位列(指向 sys_file),已停用,保留只是为了不动表结构</li>
- * </ul>
+ * <p>报告内容只有一条来源:医生在 MIS 逐项录入 → 审核 → 结构化结果
+ * (明细在 app_report_item,结论在 conclusion / advice / exam_doctor)。
+ *
+ * <p><b>PDF 原件的上传 / 下载已下线</b>,所以这里不再映射 file_* 与 status 字段:
+ * 那几列是历史遗留,库里仍在(可空),代码不读也不写,老数据不受影响。
+ * 报告推进到哪一步统一看 {@code app_exam_record.status}
+ * (0 未开始 / 1 录入中 / 2 待审核 / 3 已审核),不再维护两套状态。
  */
 @Data
 @TableName("app_report")
@@ -33,25 +35,14 @@ public class ReportEntity {
 
     private Long appointmentId;
 
-    /** 0待上传 1上传中 2已上传 3上传失败(改造前的语义是 0待生成/2成功) */
-    private Integer status;
+    /** 总检结论(医生审核时填写) */
+    private String conclusion;
 
-    /** 已停用:改造前指向 sys_file.id */
-    private Long fileId;
+    /** 健康建议 */
+    private String advice;
 
-    /** 报告文件相对路径:只是 kj.report.upload-dir 下的文件名,不是完整磁盘路径 */
-    private String filePath;
-
-    /** 上传时的原始文件名(下载时展示给用户,如「张三-体检报告.pdf」) */
-    private String fileName;
-
-    /** 文件大小(字节) */
-    private Long fileSize;
-
-    /** 上传人(sys_user.id) */
-    private Long uploadedBy;
-
-    private LocalDateTime uploadedTime;
+    /** 主检医生姓名(导出报告签字用;不存 id,报告是留档凭证,医生离职后名字仍要能显示) */
+    private String examDoctor;
 
     private LocalDateTime generatedTime;
 

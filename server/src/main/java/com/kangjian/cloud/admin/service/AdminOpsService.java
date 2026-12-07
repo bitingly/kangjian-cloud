@@ -101,8 +101,8 @@ public class AdminOpsService {
      * 报告生成是幂等的(一次体检只出一份),所以重复点"完成"不会重复出报告,
      * 只会在第一次真正写入,后续直接返回已存在的那份。
      * <p>
-     * 不再返回 itemCount / abnormalCount:报告内容以管理端上传的 PDF 原件为准,
-     * 系统不生成检查项结果,项数/异常数没有业务含义。
+     * 不再返回 itemCount / abnormalCount:报告单这时还是空的,内容是医生后续录入的,
+     * 项数/异常数要到审核时才有意义。
      *
      * @return queueNo / reportNo / alreadyExisted,前端提示用
      */
@@ -112,7 +112,7 @@ public class AdminOpsService {
         checkinMapper.updateById(c);
 
         ReportGenerateService.GenerateResult result = reportGenerateService.generate(c.getAppointmentId(), operId);
-        log.info("[MIS叫号] 完成 id={} queueNo={} reportNo={} 待上传PDF",
+        log.info("[MIS叫号] 完成 id={} queueNo={} reportNo={} 待录入",
                 id, c.getQueueNo(), result.reportNo());
 
         Map<String, Object> m = new LinkedHashMap<>();

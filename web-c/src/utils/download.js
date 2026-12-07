@@ -1,5 +1,5 @@
 /**
- * 文件下载小工具(报告 PDF 用)。
+ * 文件下载小工具(报告 xlsx 导出用)。
  *
  * 为什么不直接用 window.open / <a href>:
  *   /api/c/** 需要 Authorization 头,浏览器直接跳转不会带,后端会返回 401。
@@ -17,7 +17,7 @@ export async function saveResponseAsFile(blob, filename) {
   if (!blob || typeof blob.text !== 'function') {
     return { ok: false, msg: '下载失败,请稍后重试' }
   }
-  // 业务失败(报告未上传 / 文件丢失)后端返回的是 JSON,但 responseType=blob 会把它包成 Blob
+  // 业务失败(未审核 / 无结果)后端返回的是 JSON,但 responseType=blob 会把它包成 Blob
   if (blob.type && blob.type.includes('json')) {
     const text = await blob.text().catch(() => '')
     try {
@@ -30,7 +30,7 @@ export async function saveResponseAsFile(blob, filename) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = filename || 'report.pdf'
+  a.download = filename || 'report.xlsx'
   a.style.display = 'none'
   document.body.appendChild(a)
   a.click()

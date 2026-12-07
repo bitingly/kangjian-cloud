@@ -25,6 +25,33 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
             @org.apache.ibatis.annotations.Param("packageId") Long packageId);
 
     /**
+     * 套餐检查项(带 id / result_type)—— MIS 端「体检结果录入」用。
+     *
+     * <p>为什么不复用上面那个:上一个是 C 端详情页的展示模型(只要三个字段),
+     * 给它加 itemId/resultType 会让"前端能看到的字段"和"录入需要的字段"混在一起,
+     * 以后任一需求变更都要同时影响两端。查询条件完全一致(同一条 JOIN 链、同样的过滤),
+     * 只多取三列,不做重复的语义合并。
+     */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT i.id          AS item_id,
+                   g.id          AS group_id,
+                   g.name        AS group_name,
+                   i.name        AS item_name,
+                   i.unit        AS unit,
+                   i.ref_range   AS ref_range,
+                   i.result_type AS result_type,
+                   g.sort        AS group_sort,
+                   i.sort        AS item_sort
+              FROM pms_package_group pg
+              JOIN pms_group g ON g.id = pg.group_id AND g.deleted = 0 AND g.status = 1
+              JOIN pms_item  i ON i.group_id = g.id AND i.deleted = 0 AND i.status = 1
+             WHERE pg.package_id = #{packageId}
+             ORDER BY g.sort, g.id, i.sort, i.id
+            """)
+    java.util.List<com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo> selectItemDetailsByPackageId(
+            @org.apache.ibatis.annotations.Param("packageId") Long packageId);
+
+    /**
      * 列表页卡片要的"X 个检查组 / Y 个检查项":按 package_id 一次性批量统计。
      * 过滤条件和 selectItemsByPackageId 完全一致,保证卡片数字和详情页对得上
      * 用 GROUP BY 一条 SQL 算完,避免列表每条套餐再查一次(N+1)

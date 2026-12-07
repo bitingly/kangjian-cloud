@@ -29,14 +29,19 @@ import java.util.List;
  * <p>
  * 现在的触发点是管理端叫号队列的"完成":排队状态置为已完成后调用本服务,
  * 一次事务里做三件事:
- * 1. 体检记录(app_exam_record)——报告的父记录,不存在就先建;
- * 2. 报告(app_report)——status=0 待上传,等管理端上传体检机构出具的 PDF 后才算完成;
+ * 1. 体检记录(app_exam_record)——报告的父记录,不存在就先建,状态为 0 未开始;
+ * 2. 报告(app_report)——把待录入的报告单建出来,内容等待医生录入;
  * 3. 回写预约状态(status=1 已完成)与排队状态(3 已完成)。
  * <p>
- * 注意:报告内容<b>一律以管理端上传的 PDF 原件为准</b>。系统【不再】生成任何检查项结果
- * (app_report_item 不再写入,历史表/实体/Mapper 保留仅为兼容旧数据),也不再拼文本 /
- * 生成 docx / PDF —— 报告原件由体检机构出具,管理端在 MIS「报告上传」页面把 PDF 传上来
- * (app_report.file_path 等五列),C 端下载的就是这份原件。
+ * <b>本服务只负责"把待录入的报告建出来",不产出任何检查结果:</b>
+ * 报告明细(app_report_item)由医生在 MIS「报告管理 → 录入」页逐项填写
+ * (见 {@code ReportFillService}),异常标记由 {@code ReportItemAnalyzer}
+ * 按参考范围计算,审核后才会对 C 端可见、才能导出 xlsx。
+ * 系统不会自己造结果 —— 早期用 {@code ReportValueFactory} 随机生成
+ * "看起来合理"的假医疗数据,那段代码已停用,也不要再接回报告链路。
+ * <p>
+ * 报告只有这一条链路。PDF 原件上传 / 下载已下线 —— 那种"等机构出 PDF 再由管理端传上来"
+ * 的做法在系统里维护了第二条状态线(待上传 / 已上传),和录入进度永远对不齐。
  * <p>
  * 幂等:uk_report_exam(一次体检只出一份报告)。已经生成过就直接返回原报告,
  * 并发两次也只会有一份,另一个走 DuplicateKeyException 回查。
@@ -58,8 +63,8 @@ public class ReportGenerateService {
     /**
      * 生成结果。
      * <p>
-     * 不再带 itemCount / abnormalCount:报告不再生成检查项,项数/异常数没有业务含义,
-     * 管理端只需要 reportNo 去「报告上传」页传 PDF。
+     * 不带 itemCount / abnormalCount:报告刚建出来时还没有任何结果,
+     * 项数/异常数要等医生录完审核才有意义。管理端拿到 reportNo 即可跳去录入页。
      */
     public record GenerateResult(Long reportId, String reportNo, boolean alreadyExisted) {
     }
@@ -68,7 +73,9 @@ public class ReportGenerateService {
      * 生成报告。
      *
      * @param appointmentId 预约 id
-     * @param operId        操作人(管理端账号 id),写进体检记录的 audit_by
+     * @param operId        操作人(管理端账号 id)。V22 起不再写入体检记录:
+     *                      那时还没有审核动作,audit_by 该由审核人填(见 ReportFillService#audit);
+     *                      保留参数是为了不改调用方签名与已有日志
      */
     @Transactional(rollbackFor = Exception.class)
     public GenerateResult generate(Long appointmentId, Long operId) {
@@ -111,11 +118,13 @@ public class ReportGenerateService {
             exam.setAppointmentId(appointmentId);
             exam.setMemberName(appt.getMemberName());
             exam.setMemberIdCardMask(appt.getMemberIdCardMask());
-            exam.setStatus(3);           // 已审核:演示环境生成即终态
-            exam.setAbnormalCount(0);    // 不再统计检查项,异常数恒为 0(列保留,不动表结构)
-            exam.setSubmitTime(now);
-            exam.setAuditTime(now);
-            exam.setAuditBy(operId);
+            // 0 = 未开始。V22 起"完成体检"只是把待录入的报告建出来,
+            //   录入与审核由 ReportFillService 推进(1 录入中 → 2 待审核 → 3 已审核)。
+            //   以前这里直接写 3(已审核),是因为当时没有录入流程、生成即终态;
+            //   现在那样写会导致医生打开录入页就显示"已审核"并被锁定。
+            exam.setStatus(0);
+            exam.setAbnormalCount(0);
+            // 不写 submitTime / auditTime / auditBy:还没有录入,谈不上"提交"与"审核"
             examRecordMapper.insert(exam);
         }
 
@@ -125,7 +134,8 @@ public class ReportGenerateService {
         report.setExamRecordId(exam.getId());
         report.setCustomerId(appt.getCustomerId());
         report.setAppointmentId(appt.getId());
-        report.setStatus(0);             // 0 = 待上传:报告记录先建好,管理端上传 PDF 后才置 2 已上传
+        // generated_time 记的是"报告单建出来的时间";app_report.status 那套上传语义已废弃,
+        // 不再写它(库列有 DEFAULT 0,历史数据原样保留)
         report.setGeneratedTime(now);
         report.setRetryCount(0);
         try {
@@ -141,12 +151,12 @@ public class ReportGenerateService {
             throw e;
         }
 
-        // ③ 回写体检记录 / 预约 / 排队状态(不再写 app_report_item)
+        // ③ 回写体检记录 / 预约 / 排队状态
         ExamRecordEntity examUpdate = new ExamRecordEntity();
         examUpdate.setId(exam.getId());
-        examUpdate.setStatus(3);
-        examUpdate.setAuditTime(now);
-        examUpdate.setAuditBy(operId);
+        // 只在记录还不存在状态时置为未开始;已经录过的不覆盖(幂等分支不会走到这里,
+        //   但历史数据可能已有 exam 且状态非 0,这里只做"确保报告可录入")
+        examUpdate.setStatus(0);
         examRecordMapper.updateById(examUpdate);
 
         AppointmentEntity apptUpdate = new AppointmentEntity();
@@ -159,8 +169,8 @@ public class ReportGenerateService {
         checkinUpdate.setQueueStatus(3); // 3 = 已完成
         checkinMapper.updateById(checkinUpdate);
 
-        // 报告内容以管理端上传的 PDF 为准,这里只记报告号
-        log.info("[报告] 生成成功 apptNo={} reportNo={} 待上传 PDF",
+        // 报告单已建好,内容是空的 —— 下一步是医生录入
+        log.info("[报告] 生成成功 apptNo={} reportNo={} 待录入",
                 appt.getApptNo(), report.getReportNo());
         return new GenerateResult(report.getId(), report.getReportNo(), false);
     }
