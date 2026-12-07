@@ -52,25 +52,29 @@
                 <template #title>
                   <span class="group-title">{{ g.name }}</span>
                   <el-tag size="small" effect="plain" style="margin-left: 8px">{{ g.items.length }} 项</el-tag>
+                  <el-tag v-if="g.owned === false" size="small" type="warning" effect="plain" style="margin-left: 6px">共享组 · 只读</el-tag>
                 </template>
+                <div v-if="g.owned === false" class="kj-muted" style="font-size: 12.5px; margin-bottom: 6px">
+                  共享检查组:所有引用它的套餐共用同一份内容。要改内容请到「检查组」管理,或删掉本组改用专属组。
+                </div>
                 <div class="group-bar">
                   <span class="kj-muted" style="font-size: 12.5px">组名</span>
-                  <el-input v-model="g.name" size="small" placeholder="检查组名称" style="width: 180px" />
+                  <el-input v-model="g.name" size="small" placeholder="检查组名称" style="width: 180px" :disabled="g.owned === false" />
                   <el-button text type="danger" size="small" @click="removeGroup(gi)">删除本组</el-button>
                 </div>
                 <el-table :data="g.items" size="small" border>
                   <el-table-column label="检查项" min-width="130">
-                    <template #default="{ row }"><el-input v-model="row.name" size="small" /></template>
+                    <template #default="{ row }"><el-input v-model="row.name" size="small" :disabled="g.owned === false" /></template>
                   </el-table-column>
                   <el-table-column label="单位" width="85">
-                    <template #default="{ row }"><el-input v-model="row.unit" size="small" placeholder="g/L" /></template>
+                    <template #default="{ row }"><el-input v-model="row.unit" size="small" placeholder="g/L" :disabled="g.owned === false" /></template>
                   </el-table-column>
                   <el-table-column label="参考范围" min-width="120">
-                    <template #default="{ row }"><el-input v-model="row.refRange" size="small" placeholder="115-150" /></template>
+                    <template #default="{ row }"><el-input v-model="row.refRange" size="small" placeholder="115-150" :disabled="g.owned === false" /></template>
                   </el-table-column>
                   <el-table-column label="类型" width="100">
                     <template #default="{ row }">
-                      <el-select v-model="row.resultType" size="small">
+                      <el-select v-model="row.resultType" size="small" :disabled="g.owned === false">
                         <el-option :value="1" label="数值" />
                         <el-option :value="2" label="阴阳性" />
                         <el-option :value="3" label="文本" />
@@ -78,13 +82,13 @@
                       </el-select>
                     </template>
                   </el-table-column>
-                  <el-table-column width="60">
+                  <el-table-column v-if="g.owned !== false" width="60">
                     <template #default="scope">
                       <el-button text type="danger" size="small" @click="removeItem(gi, scope.$index)">删</el-button>
                     </template>
                   </el-table-column>
                 </el-table>
-                <div class="add-row">
+                <div v-if="g.owned !== false" class="add-row">
                   <el-select
                     v-model="picked[gi]"
                     multiple
@@ -106,7 +110,7 @@
                   </el-select>
                   <el-button size="small" type="primary" @click="addPicked(gi)">加入本组</el-button>
                 </div>
-                <div class="add-row">
+                <div v-if="g.owned !== false" class="add-row">
                   <el-input v-model="newItem[gi]" placeholder="或手填检查项名称" size="small" style="width: 180px" />
                   <el-button size="small" @click="addItem(gi)">添加</el-button>
                 </div>
@@ -357,9 +361,16 @@ onMounted(async () => {
     // 详情接口的 status 是 1/0，表单 radio 的取值是「上线」「下线」；不转会导致两个都不选中
     form.status = data.status === 0 ? '下线' : '上线'
     // 管理端详情返回的就是可编辑结构(name / unit / refRange / resultType)，与表单字段一一对应
+    // groupId / itemId 必须原样带回：后端按它们做增量 diff，丢了就只能当新组/新项插，
+    // 结果是每次保存都重建一堆重复的检查组（历史 bug）。
     form.groups = (data.groups || []).map((g) => ({
+      groupId: g.groupId ?? null,
+      code: g.code ?? null,
+      // 共享组(owned=false)在套餐编辑页只读:内容归共享组自己管,这里改了也会被后端忽略
+      owned: g.owned !== false,
       name: g.name,
       items: (g.items || []).map((it) => ({
+        itemId: it.itemId ?? null,
         name: it.name || '',
         unit: it.unit || '',
         refRange: it.refRange || '',

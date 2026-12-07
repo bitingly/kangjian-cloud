@@ -11,16 +11,19 @@ import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.entity.PackageItemStateEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageItemStateMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.vo.OwnedStructureRow;
 import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
-import com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo;
 import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
+import com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -168,10 +171,10 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
     }
 
     /**
-     * 修改:同样在落库后重建结构;dto 里没有 groups 就不动(比如只改上下架)。
+     * 修改:落库后按 code 增量更新结构;dto 里没有 groups 就不动(比如只改上下架)。
      *
      * <p>改价格 / 改名字 / 改检查组 / 上下架都会走到这里,所以统一在这里失效详情缓存。
-     * 项级例外(dto.itemStates)也在这里落库,与结构重建同一个事务。
+     * 项级例外(dto.itemStates)也在这里落库,与结构同一个事务。
      */
     @Override
     protected void afterUpdate(PackageEntity entity, Map<String, Object> dto) {
@@ -187,11 +190,32 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
     }
 
     /**
-     * 重建套餐的检查组 / 检查项。
+     * 保存套餐的检查组 / 检查项结构:按 code 增量 diff,id 不再漂移。
      *
-     * <p>组在库里是共享的,直接改会把别的套餐一起改掉,所以这里给每个套餐生成专属组,
-     * code 前缀 {@code PKG{packageId}_G} 标记归属;保存时按前缀先删干净再插一遍。
-     * 结构数据量很小(演示数据 3 组 8 项),整体重建比逐条 diff 简单且不会残留孤儿行。
+     * <p><b>为什么不再"全删重建"</b>:老实现每次保存都把专属组和项物理删掉重插,
+     * 于是 {@code pms_item.id} 每次保存都变,指向 item_id 的
+     * {@code pms_package_item_state}(项级例外)随之失效 —— 前端只能"先存结构、再存例外"两步走。
+     * 现在按 code 对齐:
+     * <ul>
+     *   <li>组 code = {@code PKG{packageId}_G{n}},项 code = 组 code + {@code _I{m}};</li>
+     *   <li>code 相同 → 原地 UPDATE(名字 / 单位 / 参考范围 / 排序),id 不变;</li>
+     *   <li>code 没有 → INSERT(新组 / 新项),只有它们拿到新 id;</li>
+     *   <li>库里有、本次没点到 → 逻辑删({@code deleted = 1}),不物理删;</li>
+     *   <li>共享组(code 不以 {@code PKG{packageId}_G} 开头)只保留关联,绝不改、绝不删。</li>
+     * </ul>
+     *
+     * <p><b>为什么查询要把已逻辑删除的行也带回来</b>:{@code pms_group.code} /
+     * {@code pms_item.code} 上有唯一键,逻辑删的行仍然占着 code。
+     * 同一位置再次出现时先认出同 code 的旧行、原地复活它,才不会 INSERT 撞唯一键;
+     * 顺带的好处是"删掉又在原位置加回来"能拿回原来的 id。
+     *
+     * <p><b>为什么不能再用 {@code deletePackageGroupLinks(packageId)}</b>:它按套餐全删,
+     * 会把共享组的关联一起删掉;而重建只 insert dto 里的组,共享组就从本套餐消失了。
+     * 这里只按"本次真的删掉的专属组 id"删关联。
+     *
+     * <p><b>项级例外的清理</b>:项 / 组被逻辑删后,按 item_id 批量删掉例外行
+     * ({@link PackageItemStateMapper#deleteByItemIds}),避免悬空例外。
+     * 仍然存活的行 id 没变,例外继续有效 —— 这正是"稳定 id"要达到的效果。
      */
     private void saveGroups(Long packageId, Map<String, Object> dto) {
         if (dto == null || !dto.containsKey("groups")) {
@@ -208,26 +232,46 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
             throw new BizException("检查组最多 " + MAX_GROUPS + " 组");
         }
 
-        // 先删自己的:只删本套餐专属的组(code 前缀 PKG{id}_G),共享组只解除关联不删
-        // 顺序不能反:项靠 group_id 定位,组删了项就找不回来了
-        List<Long> linkedGroupIds = packageMapper.selectPackageGroupIds(packageId);
-        List<Long> ownedGroupIds = new ArrayList<>();
-        if (linkedGroupIds != null && !linkedGroupIds.isEmpty()) {
-            String prefix = "PKG" + packageId + "_G";
-            List<GroupCodeVo> codes = packageMapper.selectGroupCodes(linkedGroupIds);
-            for (GroupCodeVo g : codes == null ? List.<GroupCodeVo>of() : codes) {
-                if (g.getCode() != null && g.getCode().startsWith(prefix)) {
-                    ownedGroupIds.add(g.getId());
-                }
+        String codePrefix = "PKG" + packageId + "_G";
+
+        // ① 一次取回本套餐的专属组 + 项(含已逻辑删除的,见方法注释),按 code 建索引
+        List<OwnedStructureRow> existing =
+                packageMapper.selectOwnedStructure(packageId, ownedCodePattern(codePrefix));
+        Map<String, OwnedStructureRow> groupByCode = new LinkedHashMap<>();
+        Map<Long, List<OwnedStructureRow>> itemsByGroupId = new LinkedHashMap<>();
+        for (OwnedStructureRow row : existing == null ? List.<OwnedStructureRow>of() : existing) {
+            if (row == null || row.getGroupId() == null) {
+                continue;
+            }
+            // LEFT JOIN 下同一个组会出现 N 行(每项一行),组只留第一份
+            if (row.getGroupCode() != null && !groupByCode.containsKey(row.getGroupCode())) {
+                groupByCode.put(row.getGroupCode(), row);
+            }
+            if (row.getItemId() != null) {
+                itemsByGroupId.computeIfAbsent(row.getGroupId(), k -> new ArrayList<>()).add(row);
             }
         }
-        if (!ownedGroupIds.isEmpty()) {
-            packageMapper.deleteItemsByGroupIds(ownedGroupIds);
+
+        // 现有组关联:决定"更新排序"还是"新建关联"
+        Set<Long> linkedGroupIds = new HashSet<>();
+        List<Long> linked = packageMapper.selectPackageGroupIds(packageId);
+        if (linked != null) {
+            linkedGroupIds.addAll(linked);
         }
-        packageMapper.deletePackageGroupLinks(packageId);
-        if (!ownedGroupIds.isEmpty()) {
-            packageMapper.deleteGroupsByIds(ownedGroupIds);
+
+        // 专属组 id 集合:能改内容的只有它们;剩下的关联一律是共享组
+        Map<Long, OwnedStructureRow> ownedByGroupId = new LinkedHashMap<>();
+        for (OwnedStructureRow row : groupByCode.values()) {
+            ownedByGroupId.put(row.getGroupId(), row);
         }
+        Set<Long> sharedLinkedGroupIds = new LinkedHashSet<>(linkedGroupIds);
+        sharedLinkedGroupIds.removeAll(ownedByGroupId.keySet());
+        // 新建专属组的序号从"现有最大序号 + 1"开始,不跟位置号(理由见下面 insert 处注释)
+        int nextOwnedSeq = maxOwnedSeq(groupByCode.keySet(), codePrefix);
+
+        Set<Long> seenGroupIds = new HashSet<>();
+        Set<Long> seenItemIds = new HashSet<>();
+        Set<Long> removedItemIds = new LinkedHashSet<>();
 
         int totalItems = 0;
         int groupIndex = 0;
@@ -259,28 +303,203 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
             }
 
             groupIndex++;
-            String groupCode = "PKG" + packageId + "_G" + groupIndex;
-            packageMapper.insertGroup(groupName, groupCode, groupIndex);
-            // 事务内是同一个连接,紧跟 insert 取 LAST_INSERT_ID() 拿到刚建的组 id
-            Long groupId = packageMapper.lastInsertId();
-            if (groupId == null) {
-                throw new BizException("检查组保存失败,请重试");
+
+            // ① 共享组:只能引用。改内容会波及所有引用它的套餐,所以在套餐编辑页里
+            //    既不改它的名字/项,也不许"顺手"把它的内容复制成专属组(那会造成套餐内
+            //    同一批检查项出现两份:一份跟随共享组、一份是专属副本)。
+            Long wantedGroupId = parseRefId(group.get("groupId"), "检查组 id");
+            if (wantedGroupId != null && sharedLinkedGroupIds.contains(wantedGroupId)) {
+                packageMapper.updateLinkSort(packageId, wantedGroupId, groupIndex);
+                seenGroupIds.add(wantedGroupId);
+                continue;
             }
-            packageMapper.insertPackageGroup(packageId, groupId, groupIndex);
+
+            // ② 专属组:先按 groupId 认(重排序也能对上),再按 code 认,都没有才是新建
+            OwnedStructureRow oldGroup = wantedGroupId == null ? null : ownedByGroupId.get(wantedGroupId);
+            if (oldGroup == null) {
+                String codeInDto = clean(group.get("code"), 50, "检查组编码");
+                if (!codeInDto.isEmpty()) {
+                    oldGroup = groupByCode.get(codeInDto);
+                }
+            }
+            String groupCode;
+            Long groupId;
+            if (oldGroup != null) {
+                groupId = oldGroup.getGroupId();
+                groupCode = oldGroup.getGroupCode();
+                packageMapper.updateGroup(groupId, groupName, groupIndex);
+            } else {
+                // 新组 code 取"现有最大序号 + 1"而不是当前位置号:位置会随重排序变化,
+                // 用位置号可能撞上"库里已有但本组没匹配上"的 code(pms_group.code 有唯一键)。
+                groupCode = codePrefix + (++nextOwnedSeq);
+                packageMapper.insertGroup(groupName, groupCode, groupIndex);
+                // 事务内是同一个连接,紧跟 insert 取 LAST_INSERT_ID() 拿到刚建的组 id
+                groupId = packageMapper.lastInsertId();
+                if (groupId == null) {
+                    throw new BizException("检查组保存失败,请重试");
+                }
+            }
+            seenGroupIds.add(groupId);
+
+            // ② 关联:有就只改 sort(sub_price 是运营配的价,不能被保存冲成 0),没有才 insert
+            if (linkedGroupIds.contains(groupId)) {
+                packageMapper.updateLinkSort(packageId, groupId, groupIndex);
+            } else {
+                packageMapper.insertPackageGroup(packageId, groupId, groupIndex);
+                linkedGroupIds.add(groupId);
+            }
+
+            List<OwnedStructureRow> oldItems = itemsByGroupId.getOrDefault(groupId, List.of());
+            Map<String, OwnedStructureRow> itemByCode = new LinkedHashMap<>();
+            Map<String, OwnedStructureRow> itemByName = new LinkedHashMap<>();
+            for (OwnedStructureRow row : oldItems) {
+                if (row.getItemId() == null) {
+                    continue;
+                }
+                if (row.getItemCode() != null && !row.getItemCode().isBlank()) {
+                    itemByCode.putIfAbsent(row.getItemCode(), row);
+                } else if (!isDeleted(row.getItemDeleted()) && row.getItemName() != null) {
+                    // 历史脏数据:code 为 NULL / 空 → 同一组内按 name 对齐一次,匹配上就补写 code
+                    itemByName.putIfAbsent(row.getItemName(), row);
+                }
+            }
 
             int itemIndex = 0;
             for (Map<?, ?> item : validItems) {
                 itemIndex++;
-                packageMapper.insertItem(
-                        groupId,
-                        clean(item.get("name"), 100, "检查项名称"),
-                        groupCode + "_I" + itemIndex,
-                        clean(item.get("unit"), 20, "单位"),
-                        clean(item.get("refRange"), 100, "参考范围"),
-                        parseResultType(item.get("resultType")),
-                        itemIndex);
+                String itemName = clean(item.get("name"), 100, "检查项名称");
+                String unit = clean(item.get("unit"), 20, "单位");
+                String refRange = clean(item.get("refRange"), 100, "参考范围");
+                int resultType = parseResultType(item.get("resultType"));
+                String itemCode = groupCode + "_I" + itemIndex;
+
+                // 匹配优先级:itemId(前端回传的稳定身份,重排序/插删都能对上)
+                //            → item code → 组内 name 兜底(历史空 code 的脏数据)
+                Long wantedItemId = parseRefId(item.get("itemId"), "检查项 id");
+                OwnedStructureRow matched = null;
+                if (wantedItemId != null) {
+                    for (OwnedStructureRow row : oldItems) {
+                        if (wantedItemId.equals(row.getItemId())) {
+                            matched = row;
+                            break;
+                        }
+                    }
+                }
+                if (matched == null) {
+                    matched = itemByCode.get(itemCode);
+                }
+                if (matched == null) {
+                    matched = itemByName.get(itemName);
+                }
+                if (matched != null) {
+                    // code 保持原值:item_code 有唯一键,把 A 的 code 改成 B 的 code 会撞键。
+                    // 只有历史空 code 的行才补写(补写用的是它当前的位置 code)。
+                    String keepCode = matched.getItemCode() == null || matched.getItemCode().isBlank()
+                            ? itemCode : matched.getItemCode();
+                    packageMapper.updateItem(matched.getItemId(), itemName, keepCode,
+                            unit, refRange, resultType, itemIndex);
+                    seenItemIds.add(matched.getItemId());
+                } else {
+                    packageMapper.insertItem(groupId, itemName, itemCode,
+                            unit, refRange, resultType, itemIndex);
+                }
+            }
+
+            // ③ 本组下这次没出现的旧项 → 逻辑删,并记下 id 用于清理悬空例外
+            for (OwnedStructureRow row : oldItems) {
+                if (row.getItemId() != null
+                        && !isDeleted(row.getItemDeleted())
+                        && !seenItemIds.contains(row.getItemId())) {
+                    removedItemIds.add(row.getItemId());
+                }
             }
         }
+
+        // ④ 本次没覆盖到的专属组(索引比 dto 大的,或早已被删的)→ 整组逻辑删
+        List<Long> removedGroupIds = new ArrayList<>();
+        for (OwnedStructureRow group : groupByCode.values()) {
+            Long groupId = group.getGroupId();
+            if (seenGroupIds.contains(groupId) || isDeleted(group.getGroupDeleted())) {
+                continue;   // 已删除的组上次就清过了,不用每次保存都再写一遍
+            }
+            removedGroupIds.add(groupId);
+            for (OwnedStructureRow row : itemsByGroupId.getOrDefault(groupId, List.of())) {
+                if (row.getItemId() != null && !isDeleted(row.getItemDeleted())) {
+                    removedItemIds.add(row.getItemId());
+                }
+            }
+        }
+
+        // ⑤ 落库:先项后组(组行要留着,下次同位置还能按 code 复用),再清悬空例外。
+        //    ★ 全程只删"本套餐专属组"的关联;共享组的 pms_package_group 一行不动
+        if (!removedItemIds.isEmpty()) {
+            packageMapper.softDeleteItemsByIds(removedItemIds);
+            packageItemStateMapper.deleteByItemIds(removedItemIds);
+        }
+        if (!removedGroupIds.isEmpty()) {
+            packageMapper.deleteLinksByGroupIds(packageId, removedGroupIds);
+            packageMapper.softDeleteGroupsByIds(removedGroupIds);
+        }
+
+        // ⑥ 共享组「取消引用」:本次 dto 里没出现的共享组,把关联删掉。
+        //    没有这一步的话,编辑页把某个共享组删掉、保存后它又回来了(以前根本没有出口)。
+        //    只删关联不删组:组是共享的,别的套餐还在用。
+        List<Long> dropSharedLinks = new ArrayList<>();
+        for (Long sharedGroupId : sharedLinkedGroupIds) {
+            if (!seenGroupIds.contains(sharedGroupId)) {
+                dropSharedLinks.add(sharedGroupId);
+            }
+        }
+        if (!dropSharedLinks.isEmpty()) {
+            packageMapper.deleteLinksByGroupIds(packageId, dropSharedLinks);
+        }
+    }
+
+    /**
+     * 把组 code 前缀转成 LIKE 模式,例如 {@code PKG10_G} → {@code PKG10!_G%}。
+     *
+     * <p>{@code _} 是 LIKE 的单字符通配符,不转义的话 {@code PKG1_G%} 会连 {@code PKG1xG...}
+     * 一起匹配;{@code %} / {@code !} 也一并转义,拼出来的模式只认字面前缀。
+     * ESCAPE 字符在 Mapper 的 SQL 里固定写成 {@code '!'}。
+     */
+    private static String ownedCodePattern(String codePrefix) {
+        return codePrefix
+                .replace("!", "!!")
+                .replace("_", "!_")
+                .replace("%", "!%") + "%";
+    }
+
+    /** deleted 是 TINYINT:null(空组的 LEFT JOIN 项列)按"未删除"处理 */
+    private static boolean isDeleted(Integer deleted) {
+        return deleted != null && deleted != 0;
+    }
+
+    /**
+     * 现有专属组 code 里的最大序号,用于给新建组分配 code。
+     *
+     * <p>例如已有 {@code PKG10_G1}、{@code PKG10_G3}(G2 被删过),返回 3,下个新组是 {@code PKG10_G4}。
+     * 用"最大序号 + 1"而不是"当前 dto 里的位置号":位置号会随重排序/删组变化,
+     * 撞上库里仍占着该 code 的行(pms_group.code 有唯一键)就会插入失败。
+     */
+    private static int maxOwnedSeq(Collection<String> codes, String codePrefix) {
+        int max = 0;
+        if (codes == null) {
+            return max;
+        }
+        for (String code : codes) {
+            if (code == null || !code.startsWith(codePrefix)) {
+                continue;
+            }
+            try {
+                int seq = Integer.parseInt(code.substring(codePrefix.length()));
+                if (seq > max) {
+                    max = seq;
+                }
+            } catch (NumberFormatException ignored) {
+                // 不符合 PKG{id}_G{n} 形态的 code:不参与序号计算,不影响正确性
+            }
+        }
+        return max;
     }
 
     /* ==================== 项级例外(可选能力,前端未接时不改变现有行为) ==================== */
@@ -291,9 +510,13 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
      * <p>约定:dto 里有 {@code itemStates} 键 → 全量替换该套餐的例外;没有这个键 → 不碰例外。
      * 前端还没做,所以现在所有保存请求都不会带这个键,行为与改造前完全一致。
      *
-     * <p>为什么全量替换(先删光再插)而不是逐条 diff:
+     * <p>为什么没有 itemStates 时什么都不做(改造前会清空):{@link #saveGroups} 现在是按 code
+     * 增量 diff,存活项的 id 不会变,旧例外仍然指向存在的项 —— 没理由清掉用户的配置。
+     * 真正被删掉的项,saveGroups 已经按 item_id 清过例外了,不会留下悬空行。
+     *
+     * <p>为什么例外本身仍用全量替换(先删光再插)而不是逐条 diff:
      * 例外条数是个位数,全量替换只有 2 条 SQL、不会漏删孤儿行,也不会出现"改了一半"的中间态
-     * (整个 afterUpdate 在同一个事务里)。与 {@link #saveGroups} 的重建思路一致。
+     * (整个 afterUpdate 在同一个事务里)。
      *
      * <p>三条校验见 {@link #validateItemStates}。
      */
@@ -301,13 +524,8 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
         if (dto == null) {
             return;
         }
-        boolean structureRebuilt = dto.get("groups") != null;
         if (!dto.containsKey("itemStates")) {
-            // 没传例外:不动。但若本次重建了检查组,旧例外的 item_id 已经随着专属组被删掉
-            // (重建 = 删项再插,项 id 每次都变),留着就是指向不存在项的脏行 → 清空。
-            if (structureRebuilt) {
-                deleteItemStates(packageId);
-            }
+            // 没传例外:不动(结构保存不会让存活项的 id 失效,被删项的例外由 saveGroups 清)
             return;
         }
 
@@ -340,9 +558,9 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
             return;
         }
 
-        validateItemStates(packageId, wanted, structureRebuilt);
+        validateItemStates(packageId, wanted);
 
-        // ④ 全量替换:先删该套餐全部例外,再插新的(与套餐主表 / 结构重建同事务)
+        // ④ 全量替换:先删该套餐全部例外,再插新的(与套餐主表 / 结构同事务)
         deleteItemStates(packageId);
         for (Map.Entry<Long, Integer> entry : wanted.entrySet()) {
             PackageItemStateEntity row = new PackageItemStateEntity();
@@ -366,8 +584,13 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
      *
      * <p>校验用的是"本次保存后"的组关联:saveItemStates 在 saveGroups 之后调用,
      * 此时 pms_package_group 已经是新结构。
+     *
+     * <p>为什么不再区分"本次是否重建了结构":saveGroups 改成按 code 增量 diff 后,
+     * 没被删掉的项 id 不会变,不再存在"重建导致 id 全变"这件事。
+     * 只有真正新增的项才有新 id,而它们本来就还没被提交进 itemStates
+     * (前端读到的是保存前的结构),报"检查项不存在"就足够说明问题,不需要额外提示。
      */
-    private void validateItemStates(Long packageId, Map<Long, Integer> wanted, boolean structureRebuilt) {
+    private void validateItemStates(Long packageId, Map<Long, Integer> wanted) {
         // 规则 2:pms_item 里真的有这一项
         Map<Long, PackageItemDetailVo> items = new LinkedHashMap<>();
         List<PackageItemDetailVo> found = packageMapper.selectItemDetailsByIds(wanted.keySet());
@@ -380,11 +603,7 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
         }
         for (Long itemId : wanted.keySet()) {
             if (!items.containsKey(itemId)) {
-                // 若本次同时重建了检查组,更常见的原因是前端把"保存前的 itemId"一起传了回来
-                // (重建会删旧项、插新项,id 必然变化),把这条提示带上,免得用户对着
-                // "检查项不存在" 一头雾水
-                throw new BizException("检查项不存在: " + itemId
-                        + (structureRebuilt ? "(本次同时重建了检查组,检查项 id 已变化,请先保存结构再设置项级例外)" : ""));
+                throw new BizException("检查项不存在: " + itemId);
             }
         }
 
@@ -408,7 +627,7 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
         }
     }
 
-    /** 删该套餐全部例外行。全量替换 / 结构重建后清理都走它 */
+    /** 删该套餐全部例外行(只有"全量替换"和"传空数组清空"会走它) */
     private void deleteItemStates(Long packageId) {
         packageItemStateMapper.delete(new LambdaQueryWrapper<PackageItemStateEntity>()
                 .eq(PackageItemStateEntity::getPackageId, packageId));
@@ -440,6 +659,25 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
     }
 
     /** itemId 允许是数字或数字字符串(前端 input 偶尔给字符串);非数字直接报错 */
+    /**
+     * 解析组 / 项的 id 字段。非法值按字段名报错 —— 不要复用 {@link #parseItemId} 的文案,
+     * 否则 groupId 写错会报「项级例外的 itemId 不是数字」,定位到错的地方。
+     */
+    private static Long parseRefId(Object value, String fieldLabel) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException e) {
+            throw new BizException(fieldLabel + "不是数字: " + text);
+        }
+    }
+
     private static Long parseItemId(Object value) {
         if (value == null) {
             return null;
@@ -559,11 +797,16 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
      *
      * <p>用 {@code selectItemDetailsByPackageId} 而不是 C 端那个 {@code selectItemsByPackageId}:
      * 编辑页要回填单位 / 参考范围 / 结果类型,少任何一个保存时都会把原值覆盖成空值
-     * (saveGroups 是整体重建,不是增量更新)。
+     * (saveGroups 现在是按 code 增量 UPDATE,不再是"删掉重插")。
+     *
+     * <p>按 {@code group_id} 分组而不是按组名:两个组可以同名,按名字分会把它们并成一个,
+     * 前端回填后再保存就会少一组(保存按位置 / code 对齐)。组对象里带上 groupId,
+     * 前端想按 id 索引也有得用;老前端只读 name / items,多一个字段不破坏兼容。
      */
     private List<Map<String, Object>> groupsOf(Long packageId) {
         List<PackageItemDetailVo> items = packageMapper.selectItemDetailsByPackageId(packageId);
-        Map<String, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
+        Map<Long, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
+        Map<Long, String> groupNames = new LinkedHashMap<>();
         for (PackageItemDetailVo item : items) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("itemId", item.getItemId());
@@ -571,12 +814,30 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
             row.put("unit", item.getUnit());
             row.put("refRange", item.getRefRange());
             row.put("resultType", item.getResultType());
-            grouped.computeIfAbsent(item.getGroupName(), k -> new ArrayList<>()).add(row);
+            grouped.computeIfAbsent(item.getGroupId(), k -> new ArrayList<>()).add(row);
+            groupNames.putIfAbsent(item.getGroupId(), item.getGroupName());
         }
         List<Map<String, Object>> groups = new ArrayList<>(grouped.size());
-        grouped.forEach((name, list) -> {
+        // 共享组 / 专属组:前端据此把共享组渲染成只读。
+        // 不标记的话,用户在套餐编辑页改共享组的检查项,保存后后端按设计忽略,
+        // 内容等于凭空消失 —— 与其静默丢弃,不如让界面一开始就不可编辑。
+        Map<Long, String> codeById = new LinkedHashMap<>();
+        List<Long> linkedIds = packageMapper.selectPackageGroupIds(packageId);
+        List<GroupCodeVo> codes = linkedIds == null || linkedIds.isEmpty()
+                ? List.of() : packageMapper.selectGroupCodes(linkedIds);
+        for (GroupCodeVo code : codes == null ? List.<GroupCodeVo>of() : codes) {
+            if (code != null && code.getId() != null) {
+                codeById.put(code.getId(), code.getCode());
+            }
+        }
+        String ownedPrefix = "PKG" + packageId + "_G";
+        grouped.forEach((groupId, list) -> {
             Map<String, Object> g = new LinkedHashMap<>();
-            g.put("name", name);
+            String code = codeById.get(groupId);
+            g.put("groupId", groupId);
+            g.put("code", code);
+            g.put("owned", code != null && code.startsWith(ownedPrefix));
+            g.put("name", groupNames.get(groupId));
             g.put("items", list);
             groups.add(g);
         });

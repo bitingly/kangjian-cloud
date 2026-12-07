@@ -3,6 +3,8 @@ package com.kangjian.cloud.product.pkg.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.product.pkg.entity.PackageItemStateEntity;
 
+import java.util.Collection;
+
 /**
  * 套餐项级例外(pms_package_item_state)。
  *
@@ -14,4 +16,22 @@ import com.kangjian.cloud.product.pkg.entity.PackageItemStateEntity;
  * 只扫这些包,放到别处启动时就是 "No qualifying bean of type ...Mapper"。
  */
 public interface PackageItemStateMapper extends BaseMapper<PackageItemStateEntity> {
+
+    /**
+     * 清掉指向这些检查项的例外行。
+     *
+     * <p>用途:保存套餐结构时,被逻辑删除的项(单独删掉的项 / 整组删掉的项)不会再出现在
+     * 任何读路径里,留着它们的例外就是悬空行 —— 既占着唯一键,又会让"例外条数"虚高。
+     * 在删项的同一次事务里按 item_id 批量清掉。
+     *
+     * <p>不按 package_id 过滤:item_id 已经唯一属于某一个组,而该组只属于这个套餐;
+     * 万一有别的套餐把这一项登记成加项(state=1),那行也一起清掉 —— 项都没了,加项没有意义。
+     */
+    @org.apache.ibatis.annotations.Delete("""
+            <script>
+            DELETE FROM pms_package_item_state WHERE item_id IN
+             <foreach collection="itemIds" item="itemId" open="(" separator="," close=")">#{itemId}</foreach>
+            </script>
+            """)
+    int deleteByItemIds(@org.apache.ibatis.annotations.Param("itemIds") Collection<Long> itemIds);
 }

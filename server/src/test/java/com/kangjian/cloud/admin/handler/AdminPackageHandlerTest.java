@@ -6,19 +6,22 @@ import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageItemStateMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
-import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
+import com.kangjian.cloud.product.pkg.vo.OwnedStructureRow;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -50,8 +53,8 @@ class AdminPackageHandlerTest {
     private PackageCacheService packageCacheService;
 
     /**
-     * 项级例外表。结构保存不碰它,但 afterInsert/afterUpdate 会调它的 delete(结构重建后
-     * 旧的 item_id 失效,要顺手清空),所以必须注入 —— 不注入就是 NPE。
+     * 项级例外表。结构保存不碰它,但逻辑删项时要按 item_id 清例外
+     * ({@code deleteByItemIds}),所以必须注入 —— 不注入就是 NPE。
      * 例外本身的行为在 {@code AdminPackageItemStatesTest} 里测。
      */
     @Mock
@@ -178,30 +181,40 @@ class AdminPackageHandlerTest {
     }
 
     @Test
-    @DisplayName("更新时只删自己的专属组,共享组只解除关联")
-    void deleteOnlyOwnedGroups() {
-        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of(101L, 102L, 103L));
+    @DisplayName("更新结构不再走旧的批量物理删除:三个旧方法一条都不该被调用")
+    void neverUsesBulkPhysicalDelete() {
+        // 库里一个专属组 101;102 / 103 是共享组(不在 code 前缀内,selectOwnedStructure 不会返回)
+        OwnedStructureRow owned = new OwnedStructureRow();
+        owned.setGroupId(101L);
+        owned.setGroupCode("PKG5_G1");
+        owned.setGroupName("一般检查");
+        owned.setGroupDeleted(0);
+        owned.setItemId(201L);
+        owned.setItemCode("PKG5_G1_I1");
+        owned.setItemName("身高体重");
+        owned.setItemDeleted(0);
 
-        GroupCodeVo owned1 = new GroupCodeVo();
-        owned1.setId(101L);
-        owned1.setCode("PKG5_G1");
-        GroupCodeVo shared = new GroupCodeVo();
-        shared.setId(102L);
-        shared.setCode("GENERAL");          // 种子数据里的公共组,别的套餐还在用
-        GroupCodeVo owned2 = new GroupCodeVo();
-        owned2.setId(103L);
-        owned2.setCode("PKG5_G2");
+        given(packageMapper.selectOwnedStructure(5L, "PKG5!_G%")).willReturn(List.of(owned));
+        given(packageMapper.selectPackageGroupIds(5L)).willReturn(List.of(101L, 102L, 103L));
 
-        given(packageMapper.selectGroupCodes(anyList())).willReturn(List.of(owned1, shared, owned2));
-        given(packageMapper.lastInsertId()).willReturn(201L);
+        // 带 code 回传,让专属组 101 能被认出来(前端新版本带 groupId,脚本只有 code)
+        Map<String, Object> dtoGroup = group("一般检查", "身高体重");
+        dtoGroup.put("code", "PKG5_G1");
 
-        handler.afterUpdate(pkg(5L), body(List.of(group("一般检查", "身高体重"))));
+        handler.afterUpdate(pkg(5L), body(List.of(dtoGroup)));
 
-        // 只删 101 / 103,公共组 102 不删
-        verify(packageMapper).deleteItemsByGroupIds(List.of(101L, 103L));
-        verify(packageMapper).deleteGroupsByIds(List.of(101L, 103L));
-        verify(packageMapper).deletePackageGroupLinks(5L);
-        verify(packageMapper, never()).deleteGroupsByIds(List.of(102L));
+        verify(packageMapper).updateGroup(101L, "一般检查", 1);
+
+        // 102 / 103 这次没出现在 dto 里 → 共享组取消引用,只删关联
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<Long>> removedLinks = ArgumentCaptor.forClass(Collection.class);
+        verify(packageMapper).deleteLinksByGroupIds(eq(5L), removedLinks.capture());
+        assertThat(removedLinks.getValue()).containsExactlyInAnyOrder(102L, 103L);
+
+        // 旧实现的三条批量物理删除:全部下线
+        verify(packageMapper, never()).deletePackageGroupLinks(anyLong());
+        verify(packageMapper, never()).deleteItemsByGroupIds(anyList());
+        verify(packageMapper, never()).deleteGroupsByIds(anyList());
     }
 
     @Test

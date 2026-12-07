@@ -218,4 +218,145 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
     int insertPackageGroup(@org.apache.ibatis.annotations.Param("packageId") Long packageId,
                            @org.apache.ibatis.annotations.Param("groupId") Long groupId,
                            @org.apache.ibatis.annotations.Param("sort") int sort);
+
+    /* ==================== 写:专属结构按 code 增量 diff ==================== */
+
+    /*
+     * 上面那套"先删后建"(deleteItemsByGroupIds / deleteGroupsByIds / deletePackageGroupLinks)保留不动,
+     * 但 AdminPackageHandler 不再调用它:
+     * 整体重建会让 pms_item.id 每次保存都变,指向 item_id 的 pms_package_item_state 随之失效。
+     * 新的保存流程只做"按 code 对齐 + 原地更新 + 缺的插 + 多的逻辑删",
+     * 并且只删"本次真的被删掉的专属组"的关联(共享组的关联一行不动)。
+     *
+     * code 上有唯一键,逻辑删的行仍占着 code,所以查询必须把已删行也带回来:
+     * 同一位置再次出现时复用那行(update* 里 deleted = 0 就是复活它),否则 INSERT 会撞唯一键。
+     */
+
+    /**
+     * 一次取回本套餐的专属组(code 以 {@code PKG{packageId}_G} 开头)及其下全部项。
+     *
+     * <p>返回的是 {@code LEFT JOIN} 的扁平行,含<b>已逻辑删除</b>的组和项(理由见类注释)。
+     * 不看 {@code pms_package_group}:被逻辑删的组不会再保留关联,但下次同位置加回来时
+     * 还要按 code 找回它,所以过滤条件只能是 code 前缀。
+     *
+     * <p>collation / 转义都写死,不依赖连接默认值:
+     * {@code pms_group.code} 是 {@code utf8mb4_general_ci},与 JDBC 参数默认 collation 比较时
+     * 可能报 Illegal mix of collations;{@code _} 又是 LIKE 的单字符通配符,
+     * 不转义的话 {@code PKG1_G%} 会连 {@code PKG1xG...} 一起匹配。这里用 '!' 作 ESCAPE。
+     *
+     * @param packageId   套餐 id(归属语义;真正的过滤是 codePattern,它由 packageId 拼出)
+     * @param codePattern 形如 {@code PKG10!_G%} 的 LIKE 模式
+     */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT g.id          AS group_id,
+                   g.code        AS group_code,
+                   g.name        AS group_name,
+                   g.sort        AS group_sort,
+                   g.deleted     AS group_deleted,
+                   i.id          AS item_id,
+                   i.code        AS item_code,
+                   i.name        AS item_name,
+                   i.unit        AS unit,
+                   i.ref_range   AS ref_range,
+                   i.result_type AS result_type,
+                   i.sort        AS item_sort,
+                   i.deleted     AS item_deleted
+              FROM pms_group g
+              LEFT JOIN pms_item i ON i.group_id = g.id
+             WHERE g.code COLLATE utf8mb4_general_ci LIKE #{codePattern} COLLATE utf8mb4_general_ci ESCAPE '!'
+             ORDER BY g.code, g.id, i.sort, i.id
+            """)
+    java.util.List<com.kangjian.cloud.product.pkg.vo.OwnedStructureRow> selectOwnedStructure(
+            @org.apache.ibatis.annotations.Param("packageId") Long packageId,
+            @org.apache.ibatis.annotations.Param("codePattern") String codePattern);
+
+    /**
+     * 原地更新专属组:名字 / 排序,顺便 {@code deleted = 0}。
+     *
+     * <p>{@code deleted = 0} 是给"删掉之后又在同一位置加回来"用的:code 唯一键还占在旧行上,
+     * 复活它比插新行更省事,还能让 id 保持稳定。正常更新时它本来就是 0,是幂等的。
+     * 不改 code(能匹配上就说明 code 已经对了)。
+     */
+    @org.apache.ibatis.annotations.Update("""
+            UPDATE pms_group
+               SET name = #{name}, sort = #{sort}, deleted = 0
+             WHERE id = #{id}
+            """)
+    int updateGroup(@org.apache.ibatis.annotations.Param("id") Long id,
+                    @org.apache.ibatis.annotations.Param("name") String name,
+                    @org.apache.ibatis.annotations.Param("sort") int sort);
+
+    /**
+     * 原地更新检查项:名字 / code / 单位 / 参考范围 / 结果类型 / 排序,同样顺手 {@code deleted = 0}。
+     *
+     * <p>带 {@code code} 是为了兼容历史脏数据:code 为 NULL / 空串的项按 name 对齐成功后,
+     * 要把规范 code 补写回去(见 {@code AdminPackageHandler#saveGroups} 的匹配逻辑)。
+     */
+    @org.apache.ibatis.annotations.Update("""
+            UPDATE pms_item
+               SET name        = #{name},
+                   code        = #{code},
+                   unit        = #{unit},
+                   ref_range   = #{refRange},
+                   result_type = #{resultType},
+                   sort        = #{sort},
+                   deleted     = 0
+             WHERE id = #{id}
+            """)
+    int updateItem(@org.apache.ibatis.annotations.Param("id") Long id,
+                   @org.apache.ibatis.annotations.Param("name") String name,
+                   @org.apache.ibatis.annotations.Param("code") String code,
+                   @org.apache.ibatis.annotations.Param("unit") String unit,
+                   @org.apache.ibatis.annotations.Param("refRange") String refRange,
+                   @org.apache.ibatis.annotations.Param("resultType") int resultType,
+                   @org.apache.ibatis.annotations.Param("sort") int sort);
+
+    /** 逻辑删检查项(不物理删:保留 id 与行,历史报告/订单快照不受影响) */
+    @org.apache.ibatis.annotations.Update("""
+            <script>
+            UPDATE pms_item SET deleted = 1 WHERE id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    int softDeleteItemsByIds(@org.apache.ibatis.annotations.Param("ids") java.util.Collection<Long> ids);
+
+    /** 逻辑删检查组(只传本套餐专属组 id,共享组不会进来) */
+    @org.apache.ibatis.annotations.Update("""
+            <script>
+            UPDATE pms_group SET deleted = 1 WHERE id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    int softDeleteGroupsByIds(@org.apache.ibatis.annotations.Param("ids") java.util.Collection<Long> ids);
+
+    /**
+     * 只删指定组与本套餐的关联(共享组 / 本次保留的组一行不动)。
+     *
+     * <p>不能用 {@link #deletePackageGroupLinks(Long)}:它按 package_id 全删,
+     * 会把共享组的关联一起删掉,而保存时又只 insert 了 dto 里的组 —— 共享组就从本套餐消失了。
+     */
+    @org.apache.ibatis.annotations.Delete("""
+            <script>
+            DELETE FROM pms_package_group
+             WHERE package_id = #{packageId} AND group_id IN
+             <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">#{groupId}</foreach>
+            </script>
+            """)
+    int deleteLinksByGroupIds(@org.apache.ibatis.annotations.Param("packageId") Long packageId,
+                              @org.apache.ibatis.annotations.Param("groupIds") java.util.Collection<Long> groupIds);
+
+    /**
+     * 只更新关联的排序,<b>不动 sub_price</b>。
+     *
+     * <p>{@code sub_price} 是运营给这个套餐这一组配的价,保存结构不该把它冲回 0.00;
+     * 以前的"删关联再 insert"每次都会写 0.00。
+     */
+    @org.apache.ibatis.annotations.Update("""
+            UPDATE pms_package_group
+               SET sort = #{sort}
+             WHERE package_id = #{packageId} AND group_id = #{groupId}
+            """)
+    int updateLinkSort(@org.apache.ibatis.annotations.Param("packageId") Long packageId,
+                       @org.apache.ibatis.annotations.Param("groupId") Long groupId,
+                       @org.apache.ibatis.annotations.Param("sort") int sort);
 }
