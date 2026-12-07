@@ -11,6 +11,7 @@ import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.entity.PackageItemStateEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageItemStateMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.service.PackageCountResolver;
 import com.kangjian.cloud.product.pkg.vo.OwnedStructureRow;
 import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
 import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
@@ -35,7 +36,8 @@ import java.util.stream.Collectors;
  *
  * <p>前端列名和实体字段不一致:category 是分类名(库里存 category_id)、
  * originPrice 对应 original_price、desc 对应 description。
- * groupCount / itemCount 来自 pms_package_group × pms_item 的统计,
+ * groupCount / itemCount 统一由 {@link PackageCountResolver} 算:无项级例外时是
+ * pms_package_group × pms_item 的聚合 SQL,有例外时是合并后的口径(与 C 端详情一致),
  * 检查项明细只在详情(单条)时带上,列表不做 N+1。
  */
 @Component
@@ -64,6 +66,11 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
     private final CategoryMapper categoryMapper;
     /** 项级例外(pms_package_item_state):套餐对检查项的稀疏差异 */
     private final PackageItemStateMapper packageItemStateMapper;
+    /**
+     * 列表卡片「X 组 / Y 项」的唯一计数入口:有项级例外的套餐按合并后口径算,
+     * 与 C 端详情页同一套逻辑;无例外的仍走聚合 SQL(热路径不变)。
+     */
+    private final PackageCountResolver packageCountResolver;
     /**
      * 套餐详情有 Redis 缓存,所以这里所有写操作都必须失效缓存。
      * 这是 C 端详情缓存唯一的"一致性入口":MIS 改完东西,C 端下次读才会回源到新数据。
@@ -129,12 +136,22 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
                 .collect(Collectors.toMap(CategoryEntity::getId, CategoryEntity::getName, (a, b) -> a));
 
         List<Long> ids = entities.stream().map(PackageEntity::getId).filter(Objects::nonNull).toList();
-        Map<Long, PackageCountVo> counts = ids.isEmpty() ? Collections.emptyMap()
-                : packageMapper.selectCountsByPackageIds(ids).stream()
-                .collect(Collectors.toMap(PackageCountVo::getPackageId, c -> c, (a, b) -> a));
+        boolean single = entities.size() == 1;
+        // 两种口径,按场景选:
+        //   列表 → 合并口径(项级例外算进去),与 C 端列表 / C 端详情完全一致;
+        //   单条(编辑页) → 基线口径,因为下面返回的 groups 是 groupsOf() 的【基线结构】,
+        //                 例外单独放在 itemStates 里回显。若这里用合并计数,
+        //                 编辑页就会出现"右上角 5 项、下面列 6 行"的自相矛盾。
+        Map<Long, PackageCountVo> counts;
+        if (single) {
+            counts = ids.isEmpty() ? Collections.emptyMap()
+                    : packageMapper.selectCountsByPackageIds(ids).stream()
+                    .collect(Collectors.toMap(PackageCountVo::getPackageId, c -> c, (a, b) -> a));
+        } else {
+            counts = packageCountResolver.resolve(ids);
+        }
 
         // 详情(单条)才拼检查项结构,列表只给组数/项数
-        boolean single = entities.size() == 1;
         for (int i = 0; i < entities.size(); i++) {
             PackageEntity e = entities.get(i);
             Map<String, Object> r = rows.get(i);

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.product.pkg.entity.PackageItemStateEntity;
 
 import java.util.Collection;
+import java.util.List;
 
 /**
  * 套餐项级例外(pms_package_item_state)。
@@ -34,4 +35,23 @@ public interface PackageItemStateMapper extends BaseMapper<PackageItemStateEntit
             </script>
             """)
     int deleteByItemIds(@org.apache.ibatis.annotations.Param("itemIds") Collection<Long> itemIds);
+
+    /**
+     * 这些套餐里哪些登记过项级例外(用于把计数切成"合并口径")。
+     *
+     * <p>只回 package_id、只查这一张表:DISTINCT 之后最多几条,列表页拿它判断
+     * "哪些套餐要回源明细"——绝大多数套餐一行都没有,所以聚合 SQL 的热路径不变,
+     * 只有登记过例外的少数套餐才多查 {@code selectItemsByPackageId} + assembler。
+     *
+     * <p>不在这里 JOIN 项 / 组:计数口径必须与 C 端详情同一条合并逻辑
+     * ({@code PackageItemAssembler}),SQL 里再实现一遍规则必然会漂移。
+     */
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT DISTINCT package_id FROM pms_package_item_state WHERE package_id IN
+            <foreach collection="packageIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<Long> selectPackageIdsWithStates(
+            @org.apache.ibatis.annotations.Param("packageIds") Collection<Long> packageIds);
 }

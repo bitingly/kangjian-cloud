@@ -16,7 +16,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
 /**
  * 套餐业务(只管套餐,分类业务见 CategoryService)。
@@ -31,6 +31,12 @@ public class PackageService {
     private final PackageMapper packageMapper;
     private final CategoryService categoryService;
     private final PackageCacheService packageCacheService;
+    /**
+     * 列表卡片的「X 组 / Y 项」统一从这里取:无例外走聚合 SQL,有例外按合并后口径算,
+     * 保证与详情页({@link PackageCacheService#getDetail})永远一致。
+     * 依赖方向 service → resolver → assembler → mapper,不会绕成环。
+     */
+    private final PackageCountResolver packageCountResolver;
 
     /**
      * 套餐列表(分页 + 关键字 + 排序)。这里有意不做缓存。
@@ -76,12 +82,17 @@ public class PackageService {
         return RPage.of(p.getTotal(), list);
     }
 
-    /** 批量回填检查组数 / 检查项数(一条 SQL,不 N+1) */
+    /**
+     * 批量回填检查组数 / 检查项数。
+     *
+     * <p>走 {@link PackageCountResolver#resolve}:无项级例外时它内部就是原来那条聚合 SQL
+     * (列表热路径不变);有例外时它按 assembler 合并后的列表统计,与详情页同口径 ——
+     * 否则同一套餐会出现"卡片 2 组 6 项、详情 3 组 7 项"。
+     */
     private void fillCounts(List<PackageVo> list) {
         if (list.isEmpty()) return;
-        List<Long> ids = list.stream().map(PackageVo::getId).toList();
-        Map<Long, PackageCountVo> counts = packageMapper.selectCountsByPackageIds(ids).stream()
-                .collect(Collectors.toMap(PackageCountVo::getPackageId, c -> c, (a, b) -> a));
+        List<Long> ids = list.stream().map(PackageVo::getId).filter(Objects::nonNull).toList();
+        Map<Long, PackageCountVo> counts = packageCountResolver.resolve(ids);
         for (PackageVo vo : list) {
             PackageCountVo c = counts.get(vo.getId());
             if (c != null) {
