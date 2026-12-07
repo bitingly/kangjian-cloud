@@ -114,6 +114,31 @@ mvn test
 
 ---
 
+## 压测
+
+单测验证的是"代码逻辑对"，压测验证的是"并发下真的只卖出去 N 个号"。
+
+```bash
+node scripts/loadtest/oversell_api.mjs prepare   # 建订单
+# 把订单置为已支付（压测只关心约号这一段）
+node scripts/loadtest/oversell_api.mjs attack    # 同一时刻并发约号
+python scripts/loadtest/loadtest_oversell.py     # 组件级：MySQL 条件更新 / Redis Lua 预扣
+```
+
+**接口级实测结果**（本机单实例，`pms_schedule` capacity = 10）：
+
+| 并发请求 | 成功约号 | 「已约满」 | 500 / 非 200 | 耗时 | P95 |
+|---:|---:|---:|---:|---:|---:|
+| 20 | **10** | 10 | **0** | 60 ms | 56.8 ms |
+
+事后核验：`booked = 10 = capacity`（未超卖）、`app_appointment` 恰好 10 条、
+订单 10 张「已预约」+ 10 张仍「已支付待约号」、Redis 预扣余量为 0。
+
+> 接口限流是 5 次/分钟/用户，压测时用多用户分摊以避开限流；否则测到的是限流而不是超卖。
+> 完整环境、判定依据与复现步骤见 [`docs/压测报告-号源并发.md`](docs/压测报告-号源并发.md)。
+
+---
+
 ## 部署
 
 ```bash
