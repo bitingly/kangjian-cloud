@@ -253,7 +253,9 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
                         groupId,
                         clean(item.get("name"), 100, "检查项名称"),
                         groupCode + "_I" + itemIndex,
-                        clean(item.get("note"), 100, "检查项说明"),
+                        clean(item.get("unit"), 20, "单位"),
+                        clean(item.get("refRange"), 100, "参考范围"),
+                        parseResultType(item.get("resultType")),
                         itemIndex);
             }
         }
@@ -269,6 +271,23 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
             throw new BizException("「" + fieldLabel + "」不能超过 " + maxLength + " 个字");
         }
         return s;
+    }
+
+    /**
+     * 结果类型 1数值 2阴阳性 3文本 4图片。
+     * 缺省或非法一律按 1(数值):报告录入的异常判定按类型分流,
+     * 拿到 0 或 99 这类值会让 {@code ReportItemAnalyzer} 落到未知分支。
+     */
+    private static int parseResultType(Object value) {
+        if (value == null) {
+            return 1;
+        }
+        try {
+            int type = Integer.parseInt(String.valueOf(value).trim());
+            return (type >= 1 && type <= 4) ? type : 1;
+        } catch (NumberFormatException e) {
+            return 1;
+        }
     }
 
     @Override

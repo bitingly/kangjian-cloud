@@ -52,6 +52,38 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
             @org.apache.ibatis.annotations.Param("packageId") Long packageId);
 
     /**
+     * 可复用的检查项库:公共检查组(code 不以 PKG 开头)下的全部有效检查项。
+     *
+     * <p>管理端编辑套餐结构时从这里挑,选中后把 unit / ref_range / result_type
+     * 一起复制进套餐的专属组 —— 否则每加一项都要手填检验参数,单位还容易填错。
+     *
+     * <p>只取公共组:别的套餐的专属组(code = PKG{id}_G{n})是它自己编辑过的副本,
+     * 拿来复用等于把别人的改动抄进来。
+     *
+     * <p>为什么显式写 COLLATE:pms_group.code 是 utf8mb4_general_ci,
+     * 与字面量比较时若连接 collation 不同会报 Illegal mix of collations,
+     * 指定列的 collation 最稳(同 selectGroupCodes 的处理)。
+     */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT i.id          AS itemId,
+                   i.group_id    AS groupId,
+                   g.name        AS groupName,
+                   i.name        AS itemName,
+                   i.unit        AS unit,
+                   i.ref_range   AS refRange,
+                   i.result_type AS resultType,
+                   g.sort        AS groupSort,
+                   i.sort        AS itemSort
+              FROM pms_item i
+              JOIN pms_group g ON g.id = i.group_id
+             WHERE i.deleted = 0 AND i.status = 1
+               AND g.deleted = 0 AND g.status = 1
+               AND g.code COLLATE utf8mb4_general_ci NOT LIKE 'PKG%'
+             ORDER BY g.sort, g.id, i.sort, i.id
+            """)
+    java.util.List<com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo> selectLibraryItems();
+
+    /**
      * 列表页卡片要的"X 个检查组 / Y 个检查项":按 package_id 一次性批量统计。
      * 过滤条件和 selectItemsByPackageId 完全一致,保证卡片数字和详情页对得上
      * 用 GROUP BY 一条 SQL 算完,避免列表每条套餐再查一次(N+1)
@@ -136,13 +168,15 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
     Long lastInsertId();
 
     @org.apache.ibatis.annotations.Insert("""
-            INSERT INTO pms_item (group_id, name, code, ref_range, result_type, price, sort, status)
-            VALUES (#{groupId}, #{name}, #{code}, #{refRange}, 1, 0.00, #{sort}, 1)
+            INSERT INTO pms_item (group_id, name, code, unit, ref_range, result_type, price, sort, status)
+            VALUES (#{groupId}, #{name}, #{code}, #{unit}, #{refRange}, #{resultType}, 0.00, #{sort}, 1)
             """)
     int insertItem(@org.apache.ibatis.annotations.Param("groupId") Long groupId,
                    @org.apache.ibatis.annotations.Param("name") String name,
                    @org.apache.ibatis.annotations.Param("code") String code,
+                   @org.apache.ibatis.annotations.Param("unit") String unit,
                    @org.apache.ibatis.annotations.Param("refRange") String refRange,
+                   @org.apache.ibatis.annotations.Param("resultType") int resultType,
                    @org.apache.ibatis.annotations.Param("sort") int sort);
 
     @org.apache.ibatis.annotations.Insert("""

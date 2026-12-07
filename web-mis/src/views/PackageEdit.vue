@@ -3,7 +3,7 @@
     <el-page-header :content="isNew ? '新建套餐' : '编辑套餐'" @back="$router.push('/package/list')" style="margin-bottom: 16px" />
 
     <el-row :gutter="14">
-      <el-col :xs="24" :md="14">
+      <el-col :xs="24" :md="11">
         <div class="kj-card kj-mb">
           <div class="kj-card-head"><span>基本信息</span></div>
           <div class="kj-card-body">
@@ -35,13 +35,16 @@
         </div>
       </el-col>
 
-      <el-col :xs="24" :md="10">
+      <el-col :xs="24" :md="13">
         <div class="kj-card">
           <div class="kj-card-head">
             <span>结构预览</span>
-            <span class="kj-muted" style="font-size: 12.5px">
-              {{ form.groups.length }} 组 / {{ itemCount }} 项
-            </span>
+            <div class="head-actions">
+              <span class="kj-muted" style="font-size: 12.5px">
+                {{ form.groups.length }} 组 / {{ itemCount }} 项
+              </span>
+              <el-button size="small" type="primary" plain @click="addGroup">+ 添加检查组</el-button>
+            </div>
           </div>
           <div class="kj-card-body">
             <el-collapse v-model="activeGroups">
@@ -50,17 +53,61 @@
                   <span class="group-title">{{ g.name }}</span>
                   <el-tag size="small" effect="plain" style="margin-left: 8px">{{ g.items.length }} 项</el-tag>
                 </template>
+                <div class="group-bar">
+                  <span class="kj-muted" style="font-size: 12.5px">组名</span>
+                  <el-input v-model="g.name" size="small" placeholder="检查组名称" style="width: 180px" />
+                  <el-button text type="danger" size="small" @click="removeGroup(gi)">删除本组</el-button>
+                </div>
                 <el-table :data="g.items" size="small" border>
-                  <el-table-column prop="name" label="检查项" min-width="150" />
-                  <el-table-column prop="note" label="说明" min-width="140" />
-                  <el-table-column width="70">
+                  <el-table-column label="检查项" min-width="130">
+                    <template #default="{ row }"><el-input v-model="row.name" size="small" /></template>
+                  </el-table-column>
+                  <el-table-column label="单位" width="85">
+                    <template #default="{ row }"><el-input v-model="row.unit" size="small" placeholder="g/L" /></template>
+                  </el-table-column>
+                  <el-table-column label="参考范围" min-width="120">
+                    <template #default="{ row }"><el-input v-model="row.refRange" size="small" placeholder="115-150" /></template>
+                  </el-table-column>
+                  <el-table-column label="类型" width="100">
+                    <template #default="{ row }">
+                      <el-select v-model="row.resultType" size="small">
+                        <el-option :value="1" label="数值" />
+                        <el-option :value="2" label="阴阳性" />
+                        <el-option :value="3" label="文本" />
+                        <el-option :value="4" label="图片" />
+                      </el-select>
+                    </template>
+                  </el-table-column>
+                  <el-table-column width="60">
                     <template #default="scope">
                       <el-button text type="danger" size="small" @click="removeItem(gi, scope.$index)">删</el-button>
                     </template>
                   </el-table-column>
                 </el-table>
                 <div class="add-row">
-                  <el-input v-model="newItem[gi]" placeholder="新检查项名称" size="small" style="width: 200px" />
+                  <el-select
+                    v-model="picked[gi]"
+                    multiple
+                    filterable
+                    collapse-tags
+                    collapse-tags-tooltip
+                    placeholder="从检查项库选择，可多选"
+                    size="small"
+                    style="flex: 1; min-width: 200px"
+                  >
+                    <el-option-group v-for="grp in libraryGroups" :key="grp.name" :label="grp.name">
+                      <el-option
+                        v-for="it in grp.items"
+                        :key="it.itemId"
+                        :label="itemLabel(it)"
+                        :value="it.itemId"
+                      />
+                    </el-option-group>
+                  </el-select>
+                  <el-button size="small" type="primary" @click="addPicked(gi)">加入本组</el-button>
+                </div>
+                <div class="add-row">
+                  <el-input v-model="newItem[gi]" placeholder="或手填检查项名称" size="small" style="width: 180px" />
                   <el-button size="small" @click="addItem(gi)">添加</el-button>
                 </div>
               </el-collapse-item>
@@ -80,8 +127,9 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import * as crud from '@/api/crud'
+import { request } from '@/utils/request'
 
 const route = useRoute()
 const router = useRouter()
@@ -101,18 +149,91 @@ const form = reactive({
   desc: '',
   status: '上线',
   groups: [
-    { name: '一般检查', items: [{ name: '身高体重', note: '' }, { name: '血压', note: '' }] },
-    { name: '化验检查', items: [{ name: '血常规', note: '23 项' }] },
+    {
+      name: '一般检查',
+      items: [
+        { name: '身高体重', unit: 'cm', refRange: '—', resultType: 1 },
+        { name: '血压', unit: 'mmHg', refRange: '90-140/60-90', resultType: 1 },
+      ],
+    },
+    {
+      name: '化验检查',
+      items: [{ name: '血常规', unit: '', refRange: '4.0-10.0', resultType: 1 }],
+    },
   ],
 })
 
 const newItem = reactive({})
 const itemCount = computed(() => form.groups.reduce((s, g) => s + g.items.length, 0))
 
+// 可复用的检查项库：公共检查组下的项，加进套餐时一并带出单位 / 参考范围 / 类型
+const libraryItems = ref([])
+const picked = reactive({})
+
+const libraryGroups = computed(() => {
+  const map = new Map()
+  for (const it of libraryItems.value) {
+    const name = it.groupName || '未分组'
+    if (!map.has(name)) map.set(name, [])
+    map.get(name).push(it)
+  }
+  return [...map.entries()].map(([name, items]) => ({ name, items }))
+})
+
+function itemLabel(it) {
+  const parts = [it.itemName]
+  if (it.unit) parts.push(it.unit)
+  if (it.refRange) parts.push(it.refRange)
+  return parts.join(' · ')
+}
+
+async function addGroup() {
+  try {
+    const { value } = await ElMessageBox.prompt('请输入检查组名称', '添加检查组', {
+      confirmButtonText: '添加',
+      cancelButtonText: '取消',
+      inputPattern: /^\S.{0,49}$/,
+      inputErrorMessage: '名称 1-50 个字，且不能以空格开头',
+    })
+    form.groups.push({ name: value.trim(), items: [] })
+    activeGroups.value = [form.groups.length - 1]
+  } catch {
+    // 用户取消，不处理
+  }
+}
+
+function removeGroup(gi) {
+  form.groups.splice(gi, 1)
+  picked[gi] = []
+}
+
+function addPicked(gi) {
+  const ids = picked[gi] || []
+  if (!ids.length) return ElMessage.warning('请先从检查项库选择')
+  const byId = new Map(libraryItems.value.map((it) => [it.itemId, it]))
+  const exist = new Set(form.groups[gi].items.map((x) => x.name))
+  let added = 0
+  for (const id of ids) {
+    const it = byId.get(id)
+    if (!it || exist.has(it.itemName)) continue
+    form.groups[gi].items.push({
+      name: it.itemName,
+      unit: it.unit || '',
+      refRange: it.refRange || '',
+      resultType: it.resultType || 1,
+    })
+    exist.add(it.itemName)
+    added++
+  }
+  picked[gi] = []
+  if (added) ElMessage.success(`已加入 ${added} 项`)
+  else ElMessage.info('所选项目都已经在这个组里了')
+}
+
 function addItem(gi) {
   const name = (newItem[gi] || '').trim()
   if (!name) return ElMessage.warning('请输入检查项名称')
-  form.groups[gi].items.push({ name, note: '' })
+  form.groups[gi].items.push({ name, unit: '', refRange: '', resultType: 1 })
   newItem[gi] = ''
 }
 
@@ -141,9 +262,13 @@ async function onSave() {
 onMounted(async () => {
   loading.value = true
   try {
-    // 分类下拉
-    const cateRes = await crud.list('category', { page: 1, size: 100 })
+    // 分类下拉 + 检查项库并行取；库取不到不影响主流程，只是没法「从库里选」
+    const [cateRes, lib] = await Promise.all([
+      crud.list('category', { page: 1, size: 100 }),
+      request({ url: '/admin/package/items/library' }).catch(() => []),
+    ])
     categories.value = (cateRes.list || []).map((c) => c.name).filter(Boolean)
+    libraryItems.value = lib || []
 
     if (isNew.value) {
       form.category = categories.value[0] || ''
@@ -151,8 +276,21 @@ onMounted(async () => {
     }
     const data = await crud.getOne('package', route.params.id)
     Object.assign(form, data)
-    if (!form.groups) {
-      form.groups = [{ name: '一般检查', items: [{ name: '身高体重', note: '' }] }]
+    // 详情接口的 status 是 1/0，表单 radio 的取值是「上线」「下线」；不转会导致两个都不选中
+    form.status = data.status === 0 ? '下线' : '上线'
+    // 详情接口返回的是展示模型(itemName/unit/refRange)，表单要的是可编辑结构(name/unit/refRange/resultType)。
+    // resultType 详情接口不带,统一按 1(数值)兜底,保存前可在表格里改。
+    form.groups = (data.groups || []).map((g) => ({
+      name: g.name,
+      items: (g.items || []).map((it) => ({
+        name: it.itemName || '',
+        unit: it.unit || '',
+        refRange: it.refRange || '',
+        resultType: 1,
+      })),
+    }))
+    if (!form.groups.length) {
+      form.groups = [{ name: '一般检查', items: [] }]
     }
     // 老数据的分类可能已下线或改名,兜底到第一个可选值,避免下拉显示空白
     if (!categories.value.includes(form.category)) {
@@ -166,7 +304,9 @@ onMounted(async () => {
 
 <style scoped>
 .group-title { font-weight: 600; }
-.add-row { display: flex; gap: 8px; margin-top: 8px; }
+.head-actions { display: flex; align-items: center; gap: 10px; }
+.group-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.add-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .footer-bar {
   position: sticky; bottom: 0; background: #fff; border-top: 1px solid #eef0f3;
   padding: 12px 18px; display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;
