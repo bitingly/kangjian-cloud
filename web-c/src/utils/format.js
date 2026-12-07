@@ -28,12 +28,10 @@ export function statusType(status) {
     已驳回: 'danger',
     待录入: 'warning',
     已录入: 'success',
+    未开始: 'info',
     生成中: 'warning',
     已生成: 'success',
     生成失败: 'danger',
-    待上传: 'warning',
-    已上传: 'success',
-    上传失败: 'danger',
   }
   return map[status] || 'info'
 }

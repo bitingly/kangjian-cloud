@@ -76,9 +76,9 @@ async function callNext() {
 async function finishCurrent() {
   if (!current.value) return
   const res = await finishQueue(current.value.id)
-  // 报告记录已建好,但 PDF 要等管理端在「报告上传」页传上来 —— 这里不要说"报告已生成"
+  // 报告记录已建好但内容是空的 —— 这里不要说"报告已生成",下一步是医生录入
   const no = res?.reportNo
-    ? `,报告 ${res.reportNo} 已建单,请到「报告上传」页上传 PDF`
+    ? `,报告 ${res.reportNo} 已建单,请到「报告管理」页录入结果`
     : ''
   ElMessage.success('已完成' + no)
   load()

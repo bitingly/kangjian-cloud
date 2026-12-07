@@ -64,8 +64,13 @@ public class AppointmentEntity extends BaseEntity {
     private String timeSlot;
 
     /**
-     * 0待体检 2已取消 3已改约 —— 都有写入方(AppointmentCreateService / CancelService / RescheduleService);
-     * 1已完成 目前没有任何代码写入(体检完成流程未实现),属于预留值,展示层不要指望它会出现。
+     * 0待体检 1已完成 2已取消 3已改约 —— 四个值都有写入方:
+     * <ul>
+     *   <li>0 创建(AppointmentCreateService)</li>
+     *   <li>1 叫号「完成体检」时置为已完成(ReportGenerateService,与报告单生成同一事务)</li>
+     *   <li>2 取消(CancelService)</li>
+     *   <li>3 改约(RescheduleService)</li>
+     * </ul>
      */
     private Integer status;
 

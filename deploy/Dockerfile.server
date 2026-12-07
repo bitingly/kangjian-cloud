@@ -22,8 +22,13 @@ ENV TZ=Asia/Shanghai \
     SPRING_PROFILES_ACTIVE=prod \
     JAVA_OPTS="-Xms256m -Xmx512m"
 
+# curl 只为容器健康检查服务(compose 的 healthcheck 要打 /actuator/health)。
+#   jammy 基础镜像里没有 curl,装完清 apt 缓存,别把包索引留在镜像层里。
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
-    && mkdir -p /var/log/kangjian
+    && mkdir -p /var/log/kangjian \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=build /build/target/*.jar app.jar

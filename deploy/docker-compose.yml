@@ -68,6 +68,15 @@ services:
       - server-logs:/var/log/kangjian
     expose:
       - "8080"
+    healthcheck:
+      # 探 /actuator/health 而不是探端口:端口通不代表能干活,
+      #   health 端点会真去 ping MySQL 与 Redis,连不上库就是 DOWN。
+      # start_period 给 Flyway 跑迁移(空库 26 个脚本)留足时间,否则刚启动就被判死。
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     networks: [kangjian]
 
   web:
@@ -76,7 +85,10 @@ services:
       dockerfile: deploy/Dockerfile.web
     restart: unless-stopped
     depends_on:
-      - server
+      server:
+        # 等后端 health 通过再起 nginx:否则容器一起来就对着 502 反代,
+        #   用户第一次访问看到的就是网关错误。
+        condition: service_healthy
     ports:
       - "80:80"
       - "8081:8081"
