@@ -356,15 +356,14 @@ onMounted(async () => {
     Object.assign(form, data)
     // 详情接口的 status 是 1/0，表单 radio 的取值是「上线」「下线」；不转会导致两个都不选中
     form.status = data.status === 0 ? '下线' : '上线'
-    // 详情接口返回的是展示模型(itemName/unit/refRange)，表单要的是可编辑结构(name/unit/refRange/resultType)。
-    // resultType 详情接口不带,统一按 1(数值)兜底,保存前可在表格里改。
+    // 管理端详情返回的就是可编辑结构(name / unit / refRange / resultType)，与表单字段一一对应
     form.groups = (data.groups || []).map((g) => ({
       name: g.name,
       items: (g.items || []).map((it) => ({
-        name: it.itemName || '',
+        name: it.name || '',
         unit: it.unit || '',
         refRange: it.refRange || '',
-        resultType: 1,
+        resultType: it.resultType || 1,
       })),
     }))
     if (!form.groups.length) {

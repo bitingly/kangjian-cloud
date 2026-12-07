@@ -9,7 +9,7 @@ import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.PackageCountVo;
-import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
+import com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo;
 import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -335,13 +335,23 @@ public class AdminPackageHandler extends AdminCrudHandler<PackageEntity> {
         return category == null ? null : category.getId();
     }
 
+    /**
+     * 管理端详情的检查项结构。
+     *
+     * <p>用 {@code selectItemDetailsByPackageId} 而不是 C 端那个 {@code selectItemsByPackageId}:
+     * 编辑页要回填单位 / 参考范围 / 结果类型,少任何一个保存时都会把原值覆盖成空值
+     * (saveGroups 是整体重建,不是增量更新)。
+     */
     private List<Map<String, Object>> groupsOf(Long packageId) {
-        List<PackageItemVo> items = packageMapper.selectItemsByPackageId(packageId);
+        List<PackageItemDetailVo> items = packageMapper.selectItemDetailsByPackageId(packageId);
         Map<String, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
-        for (PackageItemVo item : items) {
+        for (PackageItemDetailVo item : items) {
             Map<String, Object> row = new LinkedHashMap<>();
+            row.put("itemId", item.getItemId());
             row.put("name", item.getItemName());
-            row.put("note", item.getRefRange());
+            row.put("unit", item.getUnit());
+            row.put("refRange", item.getRefRange());
+            row.put("resultType", item.getResultType());
             grouped.computeIfAbsent(item.getGroupName(), k -> new ArrayList<>()).add(row);
         }
         List<Map<String, Object>> groups = new ArrayList<>(grouped.size());
