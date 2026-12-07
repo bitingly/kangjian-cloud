@@ -19,6 +19,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ScheduleService {
     private final ScheduleMapper scheduleMapper;
+    /** 读排期时顺手把余量写进 Redis,下单扣号才能命中预扣;不写也只是少一层挡板,不影响正确性 */
+    private final ScheduleStockService scheduleStockService;
 
     /**
      * 根据套餐 ID、门店 ID、日期查询预约时间
@@ -38,6 +40,11 @@ public class ScheduleService {
                 .orderByAsc(ScheduleEntity::getTimeSlot));
         if (e == null || e.isEmpty()) {
             return Collections.emptyList();
+        }
+        // 用户正在挑时段,把每个时段的真实余量预热进 Redis:
+        // 选完日期马上就要下单,这一步预热决定了扣号时能不能被 Redis 挡住
+        for (ScheduleEntity s : e) {
+            scheduleStockService.warmUp(s);
         }
         return e.stream().map(ScheduleService::toVo).toList();
     }

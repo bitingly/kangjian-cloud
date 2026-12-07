@@ -9,6 +9,7 @@ import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.product.store.entity.StoreEntity;
 import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,8 @@ public class AdminScheduleHandler extends AdminCrudHandler<ScheduleEntity> {
     private final ScheduleMapper scheduleMapper;
     private final StoreMapper storeMapper;
     private final PackageMapper packageMapper;
+    /** 管理端改容量 / 停诊 / 删除后,Redis 里的余量必须失效,否则用户还能按旧余量预约 */
+    private final ScheduleStockService scheduleStockService;
 
     @Override
     public String domain() {
@@ -109,6 +112,23 @@ public class AdminScheduleHandler extends AdminCrudHandler<ScheduleEntity> {
     protected void applyDefaults(ScheduleEntity entity) {
         entity.setBooked(0);
         entity.setStatus(1);
+    }
+
+    @Override
+    protected void afterInsert(ScheduleEntity entity, Map<String, Object> dto) {
+        // 新放的号:提交后删一次(其实还不存在),保证下一次读排期按新容量重建
+        scheduleStockService.evictAfterCommit(entity.getId());
+    }
+
+    @Override
+    protected void afterUpdate(ScheduleEntity entity, Map<String, Object> dto) {
+        // 改容量 / 改状态(停诊)都会让 Redis 里的余量作废
+        scheduleStockService.evictAfterCommit(entity.getId());
+    }
+
+    @Override
+    protected void afterDelete(ScheduleEntity entity) {
+        scheduleStockService.evictAfterCommit(entity.getId());
     }
 
     @Override

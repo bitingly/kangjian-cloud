@@ -2,10 +2,12 @@ package com.kangjian.cloud.product.schedule;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.mapper.OrderMapper;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -82,6 +85,14 @@ class ScheduleConcurrencyTest {
     @Autowired
     private OrderMapper orderMapper;
 
+    /** 被测对象:Redis 预扣 + MySQL 条件更新双层防线 */
+    @Autowired
+    private ScheduleStockService scheduleStockService;
+
+    /** 直接读 Redis 里的余量,验证预扣层和库最终一致 */
+    @Autowired
+    private StringRedisTemplate redis;
+
     /** 本类造出来的号源 id,用完删掉 */
     private final List<Long> createdScheduleIds = new ArrayList<>();
     /** 本类造出来的订单号,用完删掉 */
@@ -116,6 +127,9 @@ class ScheduleConcurrencyTest {
     void tearDown() {
         // 只清本类造的数据,演示数据一条不碰
         if (!createdScheduleIds.isEmpty()) {
+            for (Long id : createdScheduleIds) {
+                redis.delete("kj:schedule:stock:" + id);
+            }
             scheduleMapper.deleteBatchIds(createdScheduleIds);
         }
         if (!createdOrderNos.isEmpty()) {
@@ -154,6 +168,44 @@ class ScheduleConcurrencyTest {
         assertThat(after.getBooked())
                 .as("booked 永远不能超过 capacity")
                 .isLessThanOrEqualTo(after.getCapacity());
+    }
+
+    @Test
+    @DisplayName("Redis 预扣 + 库兜底:200 并发抢 100 个号,成功恰好 100,Redis 余量归零")
+    void redisPreDeductNeverOversells() throws Exception {
+        Long scheduleId = newSchedule(CAPACITY);
+        // 模拟"用户刚打开选时段页":读排期时预热,把真实余量写进 Redis
+        scheduleStockService.warmUp(scheduleMapper.selectById(scheduleId));
+
+        List<Integer> results = runConcurrently(THREADS, () -> {
+            try {
+                scheduleStockService.deduct(scheduleId, 1);
+                return 1;
+            } catch (BizException e) {
+                return 0;                 // 预扣或库拒绝,都算"没抢到"
+            }
+        });
+
+        long success = results.stream().filter(r -> r == 1).count();
+        long fail = results.stream().filter(r -> r == 0).count();
+        ScheduleEntity after = scheduleMapper.selectById(scheduleId);
+        String left = redis.opsForValue().get("kj:schedule:stock:" + scheduleId);
+
+        log.info("[并发-Redis预扣] 线程={} 容量={} 成功={} 失败={} booked={} redis={}",
+                THREADS, CAPACITY, success, fail, after.getBooked(), left);
+        System.out.printf("[EVIDENCE] Redis预扣 线程=%d 容量=%d 成功=%d 失败=%d 落库booked=%d redis余量=%s%n",
+                THREADS, CAPACITY, success, fail, after.getBooked(), left);
+
+        assertThat(success)
+                .as("Redis 预扣 + 库兜底,成功数必须恰好等于容量")
+                .isEqualTo(CAPACITY);
+        assertThat(fail).isEqualTo(THREADS - CAPACITY);
+        assertThat(after.getBooked())
+                .as("最终裁决在库:booked 必须等于容量,不能超卖也不能少卖")
+                .isEqualTo(CAPACITY);
+        assertThat(left)
+                .as("Redis 余量应与库一致,扣到 0")
+                .isEqualTo("0");
     }
 
     @Test

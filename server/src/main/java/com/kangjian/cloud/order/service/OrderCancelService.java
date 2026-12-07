@@ -14,7 +14,7 @@ import com.kangjian.cloud.payment.entity.PaymentEntity;
 import com.kangjian.cloud.payment.mapper.PaymentMapper;
 import com.kangjian.cloud.payment.service.RefundExecutor;
 import com.kangjian.cloud.payment.service.RefundTask;
-import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,7 +47,7 @@ public class OrderCancelService {
 
     private final OrderMapper orderMapper;
     private final AppointmentMapper appointmentMapper;
-    private final ScheduleMapper scheduleMapper;
+    private final ScheduleStockService scheduleStockService;
     private final RefundMapper refundMapper;
     private final PaymentMapper paymentMapper;
     /** 还券用(取消订单/退款成功时把本单核销的券改回未用) */
@@ -222,8 +222,9 @@ public class OrderCancelService {
         appointmentMapper.updateById(apptUpdate);
 
         if (scheduleId != null) {
-            int rows = scheduleMapper.release(scheduleId, 1);
-            log.info("[订单] 取消预约归还号源 scheduleId={} rows={}", scheduleId, rows);
+            // 事务 B 提交后才回补 Redis 余量,库回滚时不会凭空多号
+            scheduleStockService.release(scheduleId, 1);
+            log.info("[订单] 取消预约归还号源 scheduleId={}", scheduleId);
         }
     }
 

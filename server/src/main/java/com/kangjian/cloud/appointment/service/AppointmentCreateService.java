@@ -15,6 +15,7 @@ import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.product.store.entity.StoreEntity;
 import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import com.kangjian.cloud.security.UserContext;
@@ -51,6 +52,8 @@ public class AppointmentCreateService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final ScheduleMapper scheduleMapper;
+    /** 号源扣减走 Redis 预扣 + 库兜底,不直接调 mapper */
+    private final ScheduleStockService scheduleStockService;
     private final PackageMapper packageMapper;
     private final StoreMapper storeMapper;
     /** "同一体检人同一天同一门店不能重复预约" —— 和改约共用同一条规则 */
@@ -145,10 +148,9 @@ public class AppointmentCreateService {
             throw new BizException("该日期时段不可预约,请换一个");
         }
 
-        // ⑨ 扣号源
-        if (scheduleMapper.book(schedule.getId(), 1) == 0) {
-            throw new BizException("该时段已约满,请换一个时段");
-        }
+        // ⑨ 扣号源:先 Redis 原子预扣挡住并发,再由 MySQL 条件更新做最终裁决;
+        //    Redis 不可用时本方法内部自动降级为纯库扣减,接口行为不变
+        scheduleStockService.deduct(schedule.getId(), 1);
 
         // ⑩ 生成预约单(实名信息:姓名全文 + 身份证脱敏 + 手机号)
         AppointmentEntity appt = new AppointmentEntity();

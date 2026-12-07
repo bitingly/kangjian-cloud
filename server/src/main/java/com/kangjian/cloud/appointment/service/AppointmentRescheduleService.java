@@ -6,6 +6,7 @@ import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,8 @@ public class AppointmentRescheduleService {
 
     private final AppointmentMapper appointmentMapper;
     private final ScheduleMapper scheduleMapper;
+    /** 扣新号 / 还旧号都走 Redis 预扣层,和约号共用同一套补偿规则 */
+    private final ScheduleStockService scheduleStockService;
     /** "同一体检人同一天同一门店不能重复预约" —— 和约号共用同一条规则 */
     private final AppointmentDuplicateChecker duplicateChecker;
 
@@ -79,13 +82,11 @@ public class AppointmentRescheduleService {
             throw new BizException("新时段和原时段相同,无需改约");
         }
 
-        // 先扣新号
-        if (scheduleMapper.book(target.getId(), 1) == 0) {
-            throw new BizException("该时段已约满,请换一个时段");
-        }
-        // 再还旧号
+        // 先扣新号(Redis 预扣 + 库条件更新);库扣不成会抛异常,旧号此时还没动
+        scheduleStockService.deduct(target.getId(), 1);
+        // 再还旧号:库加成功、事务提交后才回补 Redis
         if (appt.getScheduleId() != null) {
-            scheduleMapper.release(appt.getScheduleId(), 1);
+            scheduleStockService.release(appt.getScheduleId(), 1);
         }
 
         AppointmentEntity update = new AppointmentEntity();

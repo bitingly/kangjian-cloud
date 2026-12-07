@@ -6,7 +6,7 @@ import com.kangjian.cloud.appointment.mapper.AppointmentMapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.mapper.OrderMapper;
-import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +30,7 @@ public class AppointmentCancelService {
 
     private final AppointmentMapper appointmentMapper;
     private final OrderMapper orderMapper;
-    private final ScheduleMapper scheduleMapper;
+    private final ScheduleStockService scheduleStockService;
 
     @Transactional(rollbackFor = Exception.class)
     public void cancel(Long appointmentId, String reason) {
@@ -55,10 +55,10 @@ public class AppointmentCancelService {
         apptUpdate.setCancelReason(reason == null || reason.isBlank() ? "用户取消预约" : reason.trim());
         appointmentMapper.updateById(apptUpdate);
 
-        // ② 号源归还
+        // ② 号源归还:库加成功,事务提交后才回补 Redis
         if (appt.getScheduleId() != null) {
-            int rows = scheduleMapper.release(appt.getScheduleId(), 1);
-            log.info("[预约] 取消并归还号源 scheduleId={} rows={}", appt.getScheduleId(), rows);
+            scheduleStockService.release(appt.getScheduleId(), 1);
+            log.info("[预约] 取消并归还号源 scheduleId={}", appt.getScheduleId());
         }
 
         // ③ 订单保留!status 2(已预约) → 1(已支付待约号),用户可以重新预约或去取消订单退款

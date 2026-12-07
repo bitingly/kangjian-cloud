@@ -12,6 +12,7 @@ import com.kangjian.cloud.order.mapper.OrderMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.schedule.entity.ScheduleEntity;
 import com.kangjian.cloud.product.schedule.mapper.ScheduleMapper;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import com.kangjian.cloud.security.UserContext;
 import org.junit.jupiter.api.AfterEach;
@@ -33,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -53,6 +55,7 @@ class AppointmentCreateServiceTest {
     @Mock private OrderMapper orderMapper;
     @Mock private OrderItemMapper orderItemMapper;
     @Mock private ScheduleMapper scheduleMapper;
+    @Mock private ScheduleStockService scheduleStockService;
     @Mock private PackageMapper packageMapper;
     @Mock private StoreMapper storeMapper;
     @Mock private AppointmentDuplicateChecker duplicateChecker;
@@ -109,7 +112,7 @@ class AppointmentCreateServiceTest {
 
         assertThat(vo.getApptNo()).isEqualTo("AP20261201120000001");
         // 没有扣号源、没有插新单
-        verify(scheduleMapper, never()).book(anyLong(), anyInt());
+        verify(scheduleStockService, never()).deduct(anyLong(), anyInt());
         verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
     }
 
@@ -121,7 +124,9 @@ class AppointmentCreateServiceTest {
         given(orderMapper.update(any(OrderEntity.class), any())).willReturn(1);   // 抢占成功
         given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
         given(scheduleMapper.selectOne(any())).willReturn(schedule());
-        given(scheduleMapper.book(anyLong(), anyInt())).willReturn(0);   // 0 行 = 抢不到
+        // 号源层抛"已约满" = Redis 预扣与库条件更新都没拿到号
+        doThrow(new BizException("该时段已约满,请换一个时段"))
+                .when(scheduleStockService).deduct(anyLong(), anyInt());
 
         assertThatThrownBy(() -> service.create(dto()))
                 .isInstanceOf(BizException.class)
@@ -140,16 +145,16 @@ class AppointmentCreateServiceTest {
         given(orderMapper.update(any(OrderEntity.class), any())).willReturn(1);   // CAS 抢到
         given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
         given(scheduleMapper.selectOne(any())).willReturn(schedule());
-        given(scheduleMapper.book(anyLong(), anyInt())).willReturn(1);
+        // 扣号源是 void:不抛异常即视为成功
 
         AppointmentVO vo = service.create(dto());
 
         assertThat(vo).isNotNull();
         // 顺序就是并发正确性:必须"先占单、再扣号"。
         // 谁把 CAS 挪回方法末尾,这条立刻红。
-        InOrder inOrder = inOrder(orderMapper, scheduleMapper, appointmentMapper);
+        InOrder inOrder = inOrder(orderMapper, scheduleStockService, appointmentMapper);
         inOrder.verify(orderMapper).update(any(OrderEntity.class), any());
-        inOrder.verify(scheduleMapper).book(anyLong(), anyInt());
+        inOrder.verify(scheduleStockService).deduct(anyLong(), anyInt());
         inOrder.verify(appointmentMapper).insert(any(AppointmentEntity.class));
         // 订单状态只由这条 CAS 更新,末尾不该再有全字段回写(会覆盖并发的取消/退款)
         verify(orderMapper, never()).updateById(any(OrderEntity.class));
@@ -171,7 +176,7 @@ class AppointmentCreateServiceTest {
         AppointmentVO vo = service.create(dto());
 
         assertThat(vo.getApptNo()).isEqualTo("AP20261206120000009");
-        verify(scheduleMapper, never()).book(anyLong(), anyInt());
+        verify(scheduleStockService, never()).deduct(anyLong(), anyInt());
         verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
     }
 
@@ -186,7 +191,7 @@ class AppointmentCreateServiceTest {
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("订单状态已变化");
 
-        verify(scheduleMapper, never()).book(anyLong(), anyInt());
+        verify(scheduleStockService, never()).deduct(anyLong(), anyInt());
         verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
     }
 
