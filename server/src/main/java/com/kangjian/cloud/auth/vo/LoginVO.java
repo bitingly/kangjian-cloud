@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 @Builder
 @Schema(description = "登录结果")
@@ -28,5 +30,16 @@ public class LoginVO {
         private String avatar;
         /** customer / admin */
         private String role;
+        /**
+         * MIS 端的角色编码(如 super_admin / operator)。C 端登录时为空。
+         * 前端只用来展示,真正的鉴权在服务端 PermissionInterceptor。
+         */
+        private List<String> roles;
+        /**
+         * MIS 端的权限点(如 admin:package:write)。super_admin 返回 ["*"]。
+         * 前端拿它控制菜单与按钮显隐 —— 这只是体验,不是安全边界:
+         * 同一个权限点在服务端每个请求上还会再校验一次。
+         */
+        private List<String> permissions;
     }
 }

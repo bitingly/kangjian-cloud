@@ -51,6 +51,17 @@ public abstract class AdminCrudHandler<E> {
     /** 中文域名,只用于报错文案,如「分类」 */
     protected abstract String label();
 
+    /**
+     * 对外暴露的中文域名。
+     *
+     * <p>{@link #label()} 是 protected(子类实现、基类内部用),而操作日志切面要拿它
+     * 推导"套餐管理 / 门店管理"这类模块标题。加一层 public 委托,既让切面能读,
+     * 又不用把 label() 改成 public 之后让所有子类跟着放宽可见性。
+     */
+    public String displayName() {
+        return label();
+    }
+
     /** 本域的主表 Mapper(MP 靠它的泛型知道表名) */
     protected abstract BaseMapper<E> mapper();
 

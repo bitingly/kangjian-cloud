@@ -8,6 +8,7 @@ import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.customer.entity.CustomerEntity;
 import com.kangjian.cloud.customer.mapper.CustomerMapper;
 import com.kangjian.cloud.security.JwtUtil;
+import com.kangjian.cloud.security.PermissionService;
 import com.kangjian.cloud.system.entity.SysUser;
 import com.kangjian.cloud.system.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 
 @Slf4j
@@ -30,6 +32,8 @@ public class AuthService {
     private final EmailCodeService emailCodeService;
     private final LoginAttemptService loginAttemptService;
     private final PasswordEncoder passwordEncoder;
+    /** MIS 端按角色取权限点。C 端登录不走它 */
+    private final PermissionService permissionService;
 
     /* ==================== C 端:注册 ==================== */
     public LoginVO register(RegisterDTO dto) {
@@ -130,7 +134,11 @@ public class AuthService {
         sysUserMapper.updateById(u);
 
         String token = jwtUtil.create(u.getId(), u.getUsername(), "admin");
-        log.info("[MIS登录] 成功 id={} username={}", u.getId(), u.getUsername());
+        // 登录时把角色与权限点一起发下去:前端拿它渲染菜单、控制按钮显隐。
+        // 这只影响"看得见什么",真正的拦截在 PermissionInterceptor(每个请求都查)。
+        List<String> roles = permissionService.rolesOf(u.getId());
+        List<String> perms = permissionService.permsOf(u.getId()).stream().sorted().toList();
+        log.info("[MIS登录] 成功 id={} username={} roles={} perms={}", u.getId(), u.getUsername(), roles, perms.size());
         return LoginVO.builder()
                 .token(token)
                 .user(LoginVO.UserInfo.builder()
@@ -141,6 +149,8 @@ public class AuthService {
                         .email(u.getEmail())
                         .avatar(u.getAvatar())
                         .role("admin")
+                        .roles(roles)
+                        .permissions(perms)
                         .build())
                 .build();
     }

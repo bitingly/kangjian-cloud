@@ -21,7 +21,7 @@
         <el-button type="primary" @click="load">查询</el-button>
         <el-button @click="reset">重置</el-button>
         <div style="margin-left: auto">
-          <el-button v-if="!readonly" type="primary" @click="openCreate">
+          <el-button v-if="canWrite" type="primary" @click="openCreate">
             <el-icon><Plus /></el-icon>&nbsp;新增
           </el-button>
         </div>
@@ -54,9 +54,9 @@
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <slot name="actions" :row="row">
-              <el-button v-if="!readonly" text type="primary" size="small" @click="openEdit(row)">编辑</el-button>
-              <el-button v-if="!readonly" text type="danger" size="small" @click="onDelete(row)">删除</el-button>
-              <span v-if="readonly" class="kj-muted">—</span>
+              <el-button v-if="canWrite" text type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button v-if="canWrite" text type="danger" size="small" @click="onDelete(row)">删除</el-button>
+              <span v-if="!canWrite" class="kj-muted">—</span>
             </slot>
           </template>
         </el-table-column>
@@ -99,6 +99,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Plus } from '@element-plus/icons-vue'
 import * as crud from '@/api/crud'
 import { money, maskPhone, maskIdCard, statusType } from '@/utils/format'
+import { useUserStore } from '@/store/user'
 
 const props = defineProps({
   /** 后端业务域名,对应 /api/admin/{domain} */
@@ -113,6 +114,16 @@ const props = defineProps({
   /** 只读(日志类页面) */
   readonly: { type: Boolean, default: false },
 })
+
+const user = useUserStore()
+
+/**
+ * 能不能写:后端权限点 admin:{domain}:write。
+ * 12 个业务页共用这一个组件,所以权限判断只写在这里 —— 各页面不用再传一次。
+ * 注意这只是"把按钮藏起来":真正拦请求的是服务端 PermissionInterceptor,
+ * 手动构造 DELETE 请求照样会被 403。
+ */
+const canWrite = computed(() => !props.readonly && user.hasPerm(`admin:${props.domain}:write`))
 
 const loading = ref(false)
 const rows = ref([])

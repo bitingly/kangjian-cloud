@@ -1,6 +1,8 @@
 package com.kangjian.cloud.admin.controller;
 
 import com.kangjian.cloud.admin.dto.AdminCrudQuery;
+import com.kangjian.cloud.admin.log.BusinessType;
+import com.kangjian.cloud.admin.log.OperLog;
 import com.kangjian.cloud.admin.registry.AdminCrudRegistry;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RPage;
@@ -55,6 +57,7 @@ public class AdminCrudController {
     }
 
     @Operation(summary = "新增")
+    @OperLog(type = BusinessType.CREATE)
     @PostMapping("/{domain}")
     public R<Map<String, Object>> create(@PathVariable String domain,
                                          @RequestBody(required = false) Map<String, Object> body) {
@@ -62,6 +65,7 @@ public class AdminCrudController {
     }
 
     @Operation(summary = "修改")
+    @OperLog(type = BusinessType.UPDATE)
     @PutMapping("/{domain}/{id}")
     public R<Map<String, Object>> update(@PathVariable String domain, @PathVariable Long id,
                                          @RequestBody(required = false) Map<String, Object> body) {
@@ -69,6 +73,7 @@ public class AdminCrudController {
     }
 
     @Operation(summary = "删除(逻辑删除)")
+    @OperLog(type = BusinessType.DELETE)
     @DeleteMapping("/{domain}/{id}")
     public R<Void> remove(@PathVariable String domain, @PathVariable Long id) {
         registry.get(domain).delete(id);

@@ -14,7 +14,6 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -92,11 +91,11 @@ public class GlobalExceptionHandler {
         return R.fail(RCode.BAD_REQUEST.getCode(), "请求参数不完整,请刷新页面后重试");      // ← 用户看
     }
 
-    /** ⑤-b 缺少上传文件(multipart 里没有 file 这一项) */
+    /** ⑤-b 缺少必填的请求部件 */
     @ExceptionHandler(MissingServletRequestPartException.class)
     public R<Void> handleMissingPart(MissingServletRequestPartException e) {
-        log.warn("缺少上传文件: part={}", e.getRequestPartName());                        // ← 开发看
-        return R.fail(RCode.BAD_REQUEST.getCode(), "请选择要上传的文件");                    // ← 用户看
+        log.warn("缺少请求部件: part={}", e.getRequestPartName());                        // ← 开发看
+        return R.fail(RCode.BAD_REQUEST.getCode(), "请求参数不完整,请刷新页面后重试");       // ← 用户看
     }
 
     /** ⑥ 参数格式错误(如 date=2026-13-99) */
@@ -123,16 +122,5 @@ public class GlobalExceptionHandler {
     public R<Void> handleDuplicateKey(DuplicateKeyException e) {
         log.warn("唯一索引冲突: {}", e.getMessage());                                     // ← 开发看
         return R.fail(RCode.BAD_REQUEST.getCode(), "操作太快了,请稍后重试");               // ← 用户看
-    }
-
-    /**
-     * ⑨ 上传文件超过 Spring multipart 的硬上限(application.yml 里 25MB)。
-     *   业务上限(20MB)由 ReportFileService 自己校验并给出更准确的提示;
-     *   走到这里说明连 Tomcat 那关都没过,不能再让用户看到 500"服务器开小差了"。
-     */
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public R<Void> handleMaxUpload(MaxUploadSizeExceededException e) {
-        log.warn("上传文件超过 multipart 上限: {}", e.getMessage());                      // ← 开发看
-        return R.fail(RCode.BAD_REQUEST.getCode(), "上传的文件太大,请压缩到 20MB 以内再试"); // ← 用户看
     }
 }

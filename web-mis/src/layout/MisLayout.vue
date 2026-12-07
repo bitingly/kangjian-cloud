@@ -91,10 +91,37 @@ const ICONS = {
   '系统管理': 'Setting',
 }
 
+/**
+ * 菜单 → 权限点。与后端 PermissionInterceptor.DOMAINS、V21 种子里 sys_menu.perms 一一对应。
+ * 菜单项没有权限点(或当前账号无权)就不渲染:没有 admin:rule:read 的运营账号,
+ * 侧边栏里就不该出现「定价规则」—— 点进去也是一片 403,不如不显示。
+ */
+const PATH_PERM = {
+  '/dashboard': 'admin:dashboard:read',
+  '/appointment/list': 'admin:appointment:read',
+  '/checkin': 'admin:checkin:read',
+  '/queue/screen': 'admin:queue:read',
+  '/report/list': 'admin:report:read',
+  '/package/list': 'admin:package:read',
+  '/category': 'admin:category:read',
+  '/store': 'admin:store:read',
+  '/schedule': 'admin:schedule:read',
+  '/customer/list': 'admin:customer:read',
+  '/coupon': 'admin:coupon:read',
+  '/activity': 'admin:activity:read',
+  '/rule': 'admin:rule:read',
+  '/stats': 'admin:stats:read',
+  '/system/user': 'admin:user:read',
+  // 操作日志只有超管能看(operator 没有这个权限点):审计流水会暴露别人的操作
+  '/system/oper-log': 'admin:oper-log:read',
+}
+
 const groupedMenu = computed(() => {
   const groups = {}
   for (const r of router.getRoutes()) {
     if (!r.meta?.menu) continue
+    // 没配权限点的菜单项视为公开(比如新增页面忘了配),配了就必须通过
+    if (PATH_PERM[r.path] && !user.hasPerm(PATH_PERM[r.path])) continue
     const g = r.meta.menu.group
     groups[g] = groups[g] || { _items: [] }
     // 只挑每个分组的第一个页面进菜单(子页面从列表页点进去)

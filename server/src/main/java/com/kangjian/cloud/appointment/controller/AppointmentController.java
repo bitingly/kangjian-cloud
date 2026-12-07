@@ -7,6 +7,7 @@ import com.kangjian.cloud.appointment.service.AppointmentCreateService;
 import com.kangjian.cloud.appointment.service.AppointmentQueryService;
 import com.kangjian.cloud.appointment.service.AppointmentRescheduleService;
 import com.kangjian.cloud.appointment.vo.AppointmentVO;
+import com.kangjian.cloud.common.ratelimit.RateLimit;
 import com.kangjian.cloud.common.result.R;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,6 +37,7 @@ public class AppointmentController {
 
     /** 约号:已支付订单 + 选日期时段 → 扣号源 + 生成预约单 */
     @Operation(summary = "约号")
+    @RateLimit(key = "appointment:create", permits = 5, window = 60)
     @PostMapping("/appointments")
     public R<AppointmentVO> create(@Valid @RequestBody AppointmentCreateDTO dto) {
         return R.ok(appointmentCreateService.create(dto));

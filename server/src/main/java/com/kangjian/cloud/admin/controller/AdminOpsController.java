@@ -1,5 +1,7 @@
 package com.kangjian.cloud.admin.controller;
 
+import com.kangjian.cloud.admin.log.BusinessType;
+import com.kangjian.cloud.admin.log.OperLog;
 import com.kangjian.cloud.admin.service.AdminOpsService;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.common.result.R;
@@ -35,6 +37,7 @@ public class AdminOpsController {
     }
 
     @Operation(summary = "叫号:置为检查中")
+    @OperLog(title = "叫号队列", type = BusinessType.UPDATE)
     @PostMapping("/queue/call")
     public R<Void> call(@RequestBody Map<String, Object> body) {
         opsService.callQueue(requireId(body));
@@ -42,12 +45,14 @@ public class AdminOpsController {
     }
 
     @Operation(summary = "完成体检:置为已完成并生成报告")
+    @OperLog(title = "完成体检", type = BusinessType.UPDATE)
     @PostMapping("/queue/finish")
     public R<Map<String, Object>> finish(@RequestBody Map<String, Object> body) {
         return R.ok(opsService.finishQueue(requireId(body), UserContext.getUserId()));
     }
 
     @Operation(summary = "签到核销(排队号或预约单号)")
+    @OperLog(title = "签到核销", type = BusinessType.UPDATE)
     @PostMapping("/checkin")
     public R<Map<String, Object>> checkin(@RequestBody Map<String, String> body) {
         return R.ok(opsService.checkinByCode(body.get("checkinCode"), UserContext.getUserId()));

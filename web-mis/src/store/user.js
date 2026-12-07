@@ -15,7 +15,11 @@ export const useUserStore = defineStore('misUser', () => {
   /** 是否有某个按钮权限(超级管理员 * 全放行) */
   function hasPerm(code) {
     if (!code) return true
-    return permissions.value.includes('*') || permissions.value.includes(code)
+    const perms = user.value?.permissions
+    // 旧登录态(升级前签发的 token)里没有 permissions 字段:此时不隐藏按钮,
+    // 把"能不能做"交给服务端 PermissionInterceptor 判 —— 前端隐藏只是体验,不是边界
+    if (!Array.isArray(perms)) return true
+    return perms.includes('*') || perms.includes(code)
   }
 
   async function login(username, password) {

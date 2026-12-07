@@ -1,5 +1,6 @@
 package com.kangjian.cloud.order.controller;
 
+import com.kangjian.cloud.common.ratelimit.RateLimit;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.common.result.RPage;
 import com.kangjian.cloud.order.dto.OrderCancelDTO;
@@ -37,6 +38,7 @@ public class OrderController {
 
     /** 提交订单:按购物车勾选项生成,商品和金额都由后端决定 */
     @Operation(summary = "提交订单")
+    @RateLimit(key = "order:create", permits = 5, window = 60)
     @PostMapping("/orders")
     public R<OrderVO> create(@Valid @RequestBody OrderCreateDTO dto) {
         return R.ok(orderCreateService.createOrder(dto));

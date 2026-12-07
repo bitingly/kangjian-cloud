@@ -69,14 +69,6 @@ spring:
     pathmatch:
       matching-strategy: ant_path_matcher
 
-  # 报告上传:Spring 自己的 multipart 硬上限要比业务上限(20MB)宽一点,
-  # 这样超限时先由 ReportFileService 给出「不能超过 20MB」的业务提示;
-  # 真的超过这里的 25MB 时由 GlobalExceptionHandler 兜底成 400,而不是 500。
-  servlet:
-    multipart:
-      max-file-size: 25MB
-      max-request-size: 25MB
-
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
@@ -102,6 +94,34 @@ springdoc:
     path: /swagger-ui.html
     operations-sorter: method
     tags-sorter: alpha
+
+# 探活:容器编排 / 负载均衡打 /actuator/health,返回 UP 才把流量放进来。
+#   只开 health 与 info 两个端点 —— env / beans / heapdump 这些等于把服务内部结构
+#   和内存快照敞开,没有任何理由在生产暴露。
+#   nginx 只反代 /api、/files、/ws,所以 /actuator 不会被带到公网;
+#   容器里只 expose、不 ports,外部也直接访问不到。
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      # 探活只需要 UP/DOWN。要查"到底 DB 挂了还是 Redis 挂了"去看日志,
+      #   不把组件明细回给任何能访问该端口的人。
+      show-details: never
+      probes:
+        enabled: true          # 额外提供 /health/liveness 与 /health/readiness
+  health:
+    mail:
+      # 【必须关】项目引了 spring-boot-starter-mail,actuator 会自动注册
+      #   MailHealthIndicator;SMTP 没配或连不上时它报 DOWN,把整个服务判成不可用。
+      #   邮件只是注册验证码的可选通道 —— 它挂了不该让体检中心停业、被摘流量。
+      #   SMTP 的可用性看日志里的 warn,不参与存活判定。
+      enabled: false
+  info:
+    env:
+      enabled: false
 
 kj:
   jwt:
@@ -130,14 +150,16 @@ kj:
     pkg-detail-jitter-seconds: ${PKG_DETAIL_JITTER_SECONDS:300}
     # 空标记(防穿透)TTL(秒):DB 查不到时写入 __NULL__,默认 90(规范建议 60~120)
     pkg-null-ttl-seconds: ${PKG_NULL_TTL_SECONDS:90}
-  # ---------- 体检报告文件 ----------
-  # 报告原件由体检机构出具:管理端(MIS「报告上传」页)把 PDF 传上来,C 端下载这份原件。
-  report:
-    # 上传目录。相对路径按【服务启动目录】解析(在 server/ 下启动 → server/uploads/reports);
-    #   生产建议配绝对路径或挂载盘。整个 uploads/ 已在 .gitignore 里,上传的文件不进仓库
-    upload-dir: ${REPORT_UPLOAD_DIR:./uploads/reports}
-    # 单个 PDF 大小上限(MB)
-    max-size-mb: ${REPORT_MAX_SIZE_MB:20}
+  # ---------- 定价规则引擎 ----------
+  # mkt_rule 里的 QLExpress 脚本在下单时按 priority 依次作用在原价上(会员折扣/满减/门店活动)。
+  # 三条限制都是兜底:脚本由管理员手写,配错不能把下单打挂。
+  pricing:
+    # 关掉后下单只按「套餐价 - 优惠券」计算,不执行任何规则(规则出问题时的开关)
+    enabled: ${PRICING_ENABLED:true}
+    # 单条脚本超时(毫秒):只做四则运算,100ms 足够;用来卡住 while(true) 这类写错
+    timeout-millis: ${PRICING_TIMEOUT_MILLIS:100}
+    # 一次下单最多跑几条规则,防止规则表被配爆导致下单变慢
+    max-rules: ${PRICING_MAX_RULES:20}
   # ---------- 支付 ----------
   pay:
     # 当前渠道:mock(本地联调,不需要任何密钥) | alipay(支付宝沙箱)

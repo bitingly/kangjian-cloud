@@ -28,6 +28,12 @@
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>2.8.9</version>
         </dependency>
+        <!-- Actuator:只用来做探活(/actuator/health),不接 Prometheus 也不做指标采集。
+             探针要真的去连 DB 和 Redis —— 容器"进程还活着但连不上库"是最常见的假活。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
         <!-- Validation -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -105,6 +111,30 @@
             <groupId>org.redisson</groupId>
             <artifactId>redisson</artifactId>
             <version>3.35.0</version>
+        </dependency>
+        <!-- QLExpress4:定价规则的表达式引擎。
+             用 4.x 而不是 3.x:3.x 依赖 ASM 生成字节码,JDK17 上要额外加 JVM 参数开放模块;
+             4.x 是纯解释执行(编译成指令序列),JDK17 直接跑。
+             只在这里引入,业务侧通过 PricingRuleEngine 使用,不让表达式 API 漏到各业务包里。 -->
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>qlexpress4</artifactId>
+            <version>4.1.2</version>
+        </dependency>
+        <!-- AOP:操作日志(@OperLog)与接口限流(@RateLimit)两个切面要用。
+             starter 自带 aspectjweaver 并把 AopAutoConfiguration 的 @EnableAspectJAutoProxy 打开,
+             不需要再手写 ProxyFactory。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+        <!-- Apache POI:结构化体检报告的 xlsx 导出(XSSF 写 .xlsx)。
+             只引 poi-ooxml,它会把 poi + poi-ooxml-lite(精简版 schema)带进来;
+             不要引 poi-scratchpad(处理旧 .doc/.xls),用不上还平白增大体积。 -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.4.1</version>
         </dependency>
         <!-- 邮件(发送验证码)——提供 JavaMailSender 与 jakarta.mail -->
         <dependency>

@@ -11,6 +11,7 @@ import com.kangjian.cloud.admin.mapper.UserRoleMapper;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.admin.support.AdminLookupService;
 import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.security.PermissionService;
 import com.kangjian.cloud.system.entity.SysUser;
 import com.kangjian.cloud.system.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -53,6 +54,8 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
     private final UserRoleMapper userRoleMapper;
     private final AdminLookupService lookup;
     private final PasswordEncoder passwordEncoder;
+    /** 改完角色要立刻生效,不能等 PermissionService 的 60 秒缓存自然过期 */
+    private final PermissionService permissionService;
 
     @Override
     public String domain() {
@@ -151,6 +154,9 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
 
     @Override
     protected void afterInsert(SysUser entity, Map<String, Object> dto) {
+        // 新增时把角色关联一起写:sys_user_role 要 user_id,只能等 insert 回填主键之后做
+        syncRoles(entity.getId(), text(dto, "roleNames"));
+        permissionService.evict(entity.getId());
     }
 
     @Override
@@ -161,9 +167,32 @@ public class UserAdminHandler extends AdminCrudHandler<SysUser> {
     }
 
     @Override
+    protected void afterUpdate(SysUser entity, Map<String, Object> dto) {
+        // 传了 roleNames 才动关联表:不传 = "这一列前端没编辑",保留原角色;
+        // 传空串 = 显式清空角色。两种语义必须区分,否则改个手机号会把角色洗掉。
+        syncRoles(entity.getId(), text(dto, "roleNames"));
+        permissionService.evict(entity.getId());
+    }
+
+    @Override
     protected void fillComputed(List<SysUser> entities, List<Map<String, Object>> rows) {
-        // 员工列表没有需要补的字段:部门 / 角色 两列已随「系统管理」一并移除,
-        // 这里保留空实现是因为基类模板方法要求子类可覆写,不代表还有隐藏计算。
+        if (entities.isEmpty()) {
+            return;
+        }
+        // 批量取角色名,避免逐行查(N+1)
+        List<Long> ids = entities.stream().map(SysUser::getId).filter(Objects::nonNull).toList();
+        if (ids.isEmpty()) {
+            return;
+        }
+        Map<Long, String> roleNames = roleMapper.selectRoleNamesByUserIds(ids).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        m -> ((Number) m.get("userId")).longValue(),
+                        m -> String.valueOf(m.get("roleNames")),
+                        (a, b) -> a));
+        for (int i = 0; i < entities.size(); i++) {
+            String names = roleNames.get(entities.get(i).getId());
+            rows.get(i).put("roleNames", names == null ? "" : names);
+        }
     }
 
     /** 账号唯一:先查一次给个人话,避免只看到"操作太快了"(uk_user_username 仍然兜底) */

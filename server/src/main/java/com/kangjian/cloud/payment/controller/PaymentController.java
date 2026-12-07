@@ -2,6 +2,7 @@ package com.kangjian.cloud.payment.controller;
 
 import com.alipay.api.AlipayApiException;
 import com.alipay.api.internal.util.AlipaySignature;
+import com.kangjian.cloud.common.ratelimit.RateLimit;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.config.PayProperties;
 import com.kangjian.cloud.payment.channel.PayResult;
@@ -37,6 +38,7 @@ public class PaymentController {
 
     /** 发起支付:mock 直接完成;支付宝返回一段表单,前端提交后跳到收银台 */
     @Operation(summary = "发起支付")
+    @RateLimit(key = "pay:create", permits = 10, window = 60)
     @PostMapping("/pay/{orderNo}")
     public R<PayResult> pay(@PathVariable String orderNo) {
         return R.ok(paymentService.pay(orderNo));
