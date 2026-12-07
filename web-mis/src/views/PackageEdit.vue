@@ -43,7 +43,7 @@
               <span class="kj-muted" style="font-size: 12.5px">
                 {{ form.groups.length }} 组 / {{ itemCount }} 项
               </span>
-              <el-button size="small" type="primary" plain @click="addGroup">+ 添加检查组</el-button>
+              <el-button size="small" type="primary" plain @click="openGroupPicker">+ 添加检查组</el-button>
             </div>
           </div>
           <div class="kj-card-body">
@@ -117,6 +117,39 @@
       </el-col>
     </el-row>
 
+    <el-dialog v-model="groupPicker" title="添加检查组" width="560px" append-to-body>
+      <div class="picker-tip">从公共检查组复制，组内检查项会连同单位、参考范围一起带入</div>
+      <div v-if="!libraryGroups.length" class="picker-empty">没有可选的公共检查组</div>
+      <div
+        v-for="grp in libraryGroups"
+        :key="grp.name"
+        class="picker-item"
+        :class="{ on: groupPick.includes(grp.name), off: groupExists(grp.name) }"
+        @click="toggleGroupPick(grp.name)"
+      >
+        <el-checkbox
+          :model-value="groupPick.includes(grp.name)"
+          :disabled="groupExists(grp.name)"
+          @click.stop
+        />
+        <div class="picker-main">
+          <div class="picker-name">
+            {{ grp.name }}
+            <span class="picker-count">{{ grp.items.length }} 项</span>
+            <el-tag v-if="groupExists(grp.name)" size="small" type="info" effect="plain">已存在</el-tag>
+          </div>
+          <div class="picker-preview">{{ grp.items.map((x) => x.itemName).join('、') }}</div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="groupPicker = false">取消</el-button>
+        <el-button @click="addEmptyGroup">新建空组</el-button>
+        <el-button type="primary" :disabled="!groupPick.length" @click="addPickedGroups">
+          添加所选{{ groupPick.length ? ` (${groupPick.length})` : '' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
     <div class="footer-bar">
       <el-button @click="$router.push('/package/list')">取消</el-button>
       <el-button type="primary" :loading="saving" @click="onSave">保存套餐</el-button>
@@ -187,14 +220,59 @@ function itemLabel(it) {
   return parts.join(' · ')
 }
 
-async function addGroup() {
+// 添加检查组：优先从公共组复制，也允许新建空组
+const groupPicker = ref(false)
+const groupPick = ref([])
+
+function groupExists(name) {
+  return form.groups.some((g) => g.name === name)
+}
+
+function openGroupPicker() {
+  groupPick.value = []
+  groupPicker.value = true
+}
+
+function toggleGroupPick(name) {
+  if (groupExists(name)) return
+  const i = groupPick.value.indexOf(name)
+  if (i >= 0) groupPick.value.splice(i, 1)
+  else groupPick.value.push(name)
+}
+
+function addPickedGroups() {
+  let added = 0
+  for (const name of groupPick.value) {
+    const lg = libraryGroups.value.find((x) => x.name === name)
+    if (!lg) continue
+    form.groups.push({
+      name,
+      items: lg.items.map((it) => ({
+        name: it.itemName,
+        unit: it.unit || '',
+        refRange: it.refRange || '',
+        resultType: it.resultType || 1,
+      })),
+    })
+    added++
+  }
+  groupPicker.value = false
+  groupPick.value = []
+  if (added) {
+    activeGroups.value = [form.groups.length - 1]
+    ElMessage.success(`已添加 ${added} 个检查组`)
+  }
+}
+
+async function addEmptyGroup() {
   try {
-    const { value } = await ElMessageBox.prompt('请输入检查组名称', '添加检查组', {
+    const { value } = await ElMessageBox.prompt('请输入检查组名称', '新建空组', {
       confirmButtonText: '添加',
       cancelButtonText: '取消',
       inputPattern: /^\S.{0,49}$/,
       inputErrorMessage: '名称 1-50 个字，且不能以空格开头',
     })
+    groupPicker.value = false
     form.groups.push({ name: value.trim(), items: [] })
     activeGroups.value = [form.groups.length - 1]
   } catch {
@@ -307,6 +385,22 @@ onMounted(async () => {
 .head-actions { display: flex; align-items: center; gap: 10px; }
 .group-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .add-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.picker-tip { font-size: 12.5px; color: #8a94a6; margin-bottom: 10px; }
+.picker-empty { padding: 24px 0; text-align: center; color: #b4bcc9; font-size: 13px; }
+.picker-item {
+  display: flex; gap: 10px; padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid #e8ebf0; border-radius: 8px; cursor: pointer; transition: 0.15s;
+}
+.picker-item:hover { border-color: #c6d4ff; background: #f7f9ff; }
+.picker-item.on { border-color: #3b6ef6; background: #f2f6ff; }
+.picker-item.off { cursor: not-allowed; opacity: 0.6; background: #fafbfc; }
+.picker-main { flex: 1; min-width: 0; }
+.picker-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.picker-count { font-weight: 400; color: #8a94a6; font-size: 12px; }
+.picker-preview {
+  font-size: 12px; color: #8a94a6; margin-top: 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .footer-bar {
   position: sticky; bottom: 0; background: #fff; border-top: 1px solid #eef0f3;
   padding: 12px 18px; display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;
