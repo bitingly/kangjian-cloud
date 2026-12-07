@@ -84,6 +84,38 @@ public interface PackageMapper extends BaseMapper<PackageEntity> {
     java.util.List<com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo> selectLibraryItems();
 
     /**
+     * 按 id 批量取检查项(带所属组),项级例外的两条链路用:
+     * ① 保存时校验"这个 itemId 存在吗、属于哪个组"(规则 2 / 3);
+     * ② 组装时给 state=1 的加项补名字 / 单位 / 参考范围 / 组名。
+     *
+     * <p>为什么不像 {@code selectItemDetailsByPackageId} 那样带 status 过滤:
+     * 校验要说清"这一项为什么不在套餐里",把停用的项过滤掉会让它变成"检查项不存在";
+     * 而加项是套餐级的显式决定,不该因为字典里停用就静默消失(要它消失就删掉例外)。
+     * 跟随组来的项仍然只取有效项 —— 那条是基准查询自己的 {@code i.status = 1} 决定的。
+     *
+     * <p>排序交给调用方(加项按组的 sort、项的 sort 落位),这里只保证集合正确。
+     */
+    @org.apache.ibatis.annotations.Select("""
+            <script>
+            SELECT i.id        AS item_id,
+                   i.group_id  AS group_id,
+                   g.name      AS group_name,
+                   i.name      AS item_name,
+                   i.unit      AS unit,
+                   i.ref_range AS ref_range,
+                   g.sort      AS group_sort,
+                   i.sort      AS item_sort
+              FROM pms_item i
+              JOIN pms_group g ON g.id = i.group_id AND g.deleted = 0
+             WHERE i.deleted = 0
+               AND i.id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    java.util.List<com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo> selectItemDetailsByIds(
+            @org.apache.ibatis.annotations.Param("ids") java.util.Collection<Long> ids);
+
+    /**
      * 列表页卡片要的"X 个检查组 / Y 个检查项":按 package_id 一次性批量统计。
      * 过滤条件和 selectItemsByPackageId 完全一致,保证卡片数字和详情页对得上
      * 用 GROUP BY 一条 SQL 算完,避免列表每条套餐再查一次(N+1)

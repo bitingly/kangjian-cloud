@@ -8,6 +8,7 @@ import com.kangjian.cloud.product.category.entity.CategoryEntity;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.service.PackageItemAssembler;
 import com.kangjian.cloud.product.pkg.vo.PackageGroupVo;
 import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.product.pkg.vo.PackageVo;
@@ -110,6 +111,11 @@ public class PackageCacheService {
     private final ObjectMapper objectMapper;
     private final PackageMapper packageMapper;
     private final CategoryMapper categoryMapper;
+    /**
+     * 项级例外合并(基准项 + 排除 / 加项)。
+     * 依赖方向仍是 cache → service → mapper,不反向依赖,不会构成循环。
+     */
+    private final PackageItemAssembler packageItemAssembler;
     private final PackageCacheProperties properties;
 
     /* ==================== 观测统计 ==================== */
@@ -356,9 +362,13 @@ public class PackageCacheService {
         if (items == null) {
             items = List.of();
         }
+        // 基准 = 引用检查组带来的项(套餐默认 100% 跟随);只有该套餐登记过项级例外时
+        // assemble 才会真正做事,否则原样返回同一个 List(存量套餐零开销、输出不变)。
+        items = packageItemAssembler.assemble(id, items);
         vo.setItems(items);
 
         // 详情页要"套餐 → 检查组 → 检查项"三层结构,LinkedHashMap 保证分组顺序 = SQL 的 ORDER BY g.sort
+        // 注意:分组和计数都必须基于【合并后】的列表,否则排除 / 加项会让卡片数字和详情页对不上
         Map<String, List<PackageItemVo>> grouped = new LinkedHashMap<>();
         for (PackageItemVo item : items) {
             // 组名为空时兜底成"其他",避免前端渲染出没有标题的折叠面板

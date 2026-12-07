@@ -4,6 +4,7 @@ import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
+import com.kangjian.cloud.product.pkg.mapper.PackageItemStateMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
 import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
 import org.junit.jupiter.api.DisplayName;
@@ -47,6 +48,14 @@ class AdminPackageHandlerTest {
     /** 套餐详情缓存的失效入口:写操作后必须被调用,否则 C 端会读 30 分钟旧数据 */
     @Mock
     private PackageCacheService packageCacheService;
+
+    /**
+     * 项级例外表。结构保存不碰它,但 afterInsert/afterUpdate 会调它的 delete(结构重建后
+     * 旧的 item_id 失效,要顺手清空),所以必须注入 —— 不注入就是 NPE。
+     * 例外本身的行为在 {@code AdminPackageItemStatesTest} 里测。
+     */
+    @Mock
+    private PackageItemStateMapper packageItemStateMapper;
 
     @InjectMocks
     private AdminPackageHandler handler;
@@ -94,7 +103,10 @@ class AdminPackageHandlerTest {
 
         verify(packageMapper, times(2)).insertGroup(anyString(), anyString(), anyInt());
         verify(packageMapper, times(2)).insertPackageGroup(eq(7L), anyLong(), anyInt());
-        verify(packageMapper, times(3)).insertItem(anyLong(), anyString(), anyString(), anyString(), anyInt());
+        // 签名跟着 insertItem(groupId, name, code, unit, refRange, resultType, sort) 走,
+        // 这里有 7 个参数(早先 5 参的旧签名已随"检查项库/结果类型"那次提交改成 7 参)
+        verify(packageMapper, times(3)).insertItem(anyLong(), anyString(), anyString(), anyString(),
+                anyString(), anyInt(), anyInt());
         // 新建场景没有旧组,不该走到删除
         verify(packageMapper, never()).deleteItemsByGroupIds(anyList());
     }
@@ -113,7 +125,8 @@ class AdminPackageHandlerTest {
         handler.afterInsert(pkg(8L), dto);
 
         verify(packageMapper, times(1)).insertGroup(anyString(), anyString(), anyInt());
-        verify(packageMapper, times(1)).insertItem(anyLong(), anyString(), anyString(), anyString(), anyInt());
+        verify(packageMapper, times(1)).insertItem(anyLong(), anyString(), anyString(), anyString(),
+                anyString(), anyInt(), anyInt());
     }
 
     @Test
