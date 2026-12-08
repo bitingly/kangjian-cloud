@@ -9,9 +9,13 @@ import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.exam.entity.ExamRecordEntity;
 import com.kangjian.cloud.exam.mapper.ExamRecordMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo;
 import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.report.entity.ReportEntity;
+import com.kangjian.cloud.report.entity.ReportItemEntity;
+import com.kangjian.cloud.report.mapper.ReportItemMapper;
 import com.kangjian.cloud.report.mapper.ReportMapper;
+import com.kangjian.cloud.report.support.ReportItemAnalyzer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -39,6 +43,12 @@ import java.util.List;
  * 按参考范围计算,审核后才会对 C 端可见、才能导出 xlsx。
  * 系统不会自己造结果 —— 早期用 {@code ReportValueFactory} 随机生成
  * "看起来合理"的假医疗数据,那段代码已停用,也不要再接回报告链路。
+ *
+ * <p><b>生成时就把「该查哪些项」固化成明细行(result_value 为空)。</b>
+ * 以前不固化,录入页每次都实时查「套餐当前配置」当清单,于是套餐改一次组,
+ * 已经出的报告内容就跟着变:报告里查过的项在页面上消失、套餐新加的项凭空出现,
+ * 医生看着对不上的清单重录一遍,就把真实历史覆盖掉了。
+ * 清单以明细行为准之后,报告内容在生成那一刻就定下来了 —— 与订单快照同一套道理。
  * <p>
  * 报告只有这一条链路。PDF 原件上传 / 下载已下线 —— 那种"等机构出 PDF 再由管理端传上来"
  * 的做法在系统里维护了第二条状态线(待上传 / 已上传),和录入进度永远对不齐。
@@ -55,6 +65,7 @@ public class ReportGenerateService {
     private final CheckinMapper checkinMapper;
     private final PackageMapper packageMapper;
     private final ReportMapper reportMapper;
+    private final ReportItemMapper reportItemMapper;
     private final ExamRecordMapper examRecordMapper;
 
     /** 报告号最长 32 位(varchar(32)) */
@@ -108,7 +119,6 @@ public class ReportGenerateService {
         if (items == null || items.isEmpty()) {
             throw new BizException("该套餐未配置检查项目,无法生成报告");
         }
-
         LocalDateTime now = LocalDateTime.now();
 
         // ① 体检记录:报告必须挂在体检记录上(exam_record_id NOT NULL)
@@ -151,6 +161,11 @@ public class ReportGenerateService {
             throw e;
         }
 
+        // ②.5 固化录入清单:把「这次该查哪些项」写成明细行(result_value 留空)。
+        //     之后录入页以这些行为准,套餐再怎么改组都不影响这份报告。
+        //     必须在同一事务里:清单和报告要么一起有,要么一起没有。
+        freezeItems(report.getId(), appt.getPackageId());
+
         // ③ 回写体检记录 / 预约 / 排队状态
         ExamRecordEntity examUpdate = new ExamRecordEntity();
         examUpdate.setId(exam.getId());
@@ -171,8 +186,41 @@ public class ReportGenerateService {
 
         // 报告单已建好,内容是空的 —— 下一步是医生录入
         log.info("[报告] 生成成功 apptNo={} reportNo={} 待录入",
-                appt.getApptNo(), report.getReportNo());
-        return new GenerateResult(report.getId(), report.getReportNo(), false);
+                appt.getApptNo(), report.getReportNo());        return new GenerateResult(report.getId(), report.getReportNo(), false);
+    }
+
+    /**
+     * 把套餐当前的检查项固化成报告明细行(result_value 留空,等医生录入)。
+     *
+     * <p>用 {@code selectItemDetailsByPackageId} 而不是 C 端那条 {@code selectItemsByPackageId}:
+     * 这里要拿 itemId / groupId / resultType —— 录入页按 itemId 回写结果、按 resultType 判异常,
+     * 而 C 端那条 SQL 为了详情页展示做了精简,不一定带这些列。
+     *
+     * <p>参考范围、单位、结果类型一并快照:检查项日后改参考范围,已出的报告不能跟着变。
+     */
+    private void freezeItems(Long reportId, Long packageId) {
+        List<PackageItemDetailVo> items = packageMapper.selectItemDetailsByPackageId(packageId);
+        if (items == null || items.isEmpty()) {
+            // 前面已经用 C 端那条 SQL 校验过"套餐必须配了项",走到这里说明两条 SQL 的口径不一致 ——
+            // 宁可报错也不要生成一份没有清单的空报告(医生打开录入页会看到空白)。
+            throw new BizException("套餐检查项目读取失败,无法生成报告");
+        }
+        int sort = 0;
+        for (PackageItemDetailVo meta : items) {
+            ReportItemEntity row = new ReportItemEntity();
+            row.setReportId(reportId);
+            row.setItemId(meta.getItemId());
+            row.setGroupName(meta.getGroupName());
+            row.setItemName(meta.getItemName());
+            row.setUnit(meta.getUnit());
+            row.setRefRange(meta.getRefRange());
+            row.setResultType(meta.getResultType() == null ? 1 : meta.getResultType());
+            row.setAbnormalFlag(ReportItemAnalyzer.NORMAL);
+            row.setSort(sort++);
+            // resultValue / doctorAdvice 留空:还没录入
+            reportItemMapper.insert(row);
+        }
+        log.info("[报告] 录入清单已固化 reportId={} 项数={}", reportId, items.size());
     }
 
     /** 报告号:AP20261202001 → RPT20261202001,与预约单号一一对应,天然唯一 */

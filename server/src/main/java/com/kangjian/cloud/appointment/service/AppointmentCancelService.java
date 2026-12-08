@@ -61,8 +61,18 @@ public class AppointmentCancelService {
             log.info("[预约] 取消并归还号源 scheduleId={}", appt.getScheduleId());
         }
 
-        // ③ 订单保留!status 2(已预约) → 1(已支付待约号),用户可以重新预约或去取消订单退款
+        // ③ 订单保留!但只有当这笔订单【再没有别的有效预约】时才回到 1(已支付待约号)。
+        //    一单多套餐时可能还有另一条明细的预约在,那时订单必须留在 2 ——
+        //    无条件置 1 会让用户看到"未预约",而实际上还有一次体检没做。
         if (appt.getOrderId() != null) {
+            Long others = appointmentMapper.selectCount(new LambdaQueryWrapper<AppointmentEntity>()
+                    .eq(AppointmentEntity::getOrderId, appt.getOrderId())
+                    .in(AppointmentEntity::getStatus, AppointmentDuplicateChecker.ACTIVE_STATUS)
+                    .ne(AppointmentEntity::getId, appt.getId()));
+            if (others != null && others > 0) {
+                log.info("[预约] 取消成功,订单仍有 {} 张有效预约,保持「已预约」 orderId={}", others, appt.getOrderId());
+                return;
+            }
             OrderEntity orderUpdate = new OrderEntity();
             orderUpdate.setId(appt.getOrderId());
             orderUpdate.setStatus(1);

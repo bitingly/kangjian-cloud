@@ -54,13 +54,28 @@ public class OrderTimeoutService {
             return;
         }
         int closed = 0;
+        int retried = 0;
         for (String orderNo : due) {
-            if (closeOne(orderNo)) {
-                closed++;
+            // ★ 每笔单独 try-catch:closeOne 抛异常(比如 DB 抖动)时若不隔离,
+            //   整个循环会中断,同批后面那些【已经被 Lua 从队列删掉】的订单就再也没人处理,
+            //   只能等 5 分钟后的扫表兜底 —— 队列的"准时"承诺静默失效。
+            //   这里保证一笔失败不影响其他笔,失败的单独重入队。
+            try {
+                if (closeOne(orderNo)) {
+                    closed++;
+                }
+                // 处理成功(含"状态已变/订单不存在"的正常跳过)→ 清掉重试计数,
+                // 否则 Hash 里的 field 会随订单号无限累积
+                delayQueue.clearRetry(orderNo);
+            } catch (RuntimeException e) {
+                retried++;
+                log.warn("[订单] 关单异常,已重入队等待重试 orderNo={} err={}", orderNo, e.getMessage());
+                // 重入队内部不抛异常;超过上限会打 ERROR 并返回 false,交给扫表兜底
+                delayQueue.requeue(orderNo);
             }
         }
-        log.info("[订单] 延迟队列消费:到期 {} 笔,实际关闭 {} 笔,剩余积压 {}",
-                due.size(), closed, delayQueue.size());
+        log.info("[订单] 延迟队列消费:到期 {} 笔,实际关闭 {} 笔,失败重试 {} 笔,剩余积压 {}",
+                due.size(), closed, retried, delayQueue.size());
     }
 
     /**
@@ -82,12 +97,23 @@ public class OrderTimeoutService {
         }
 
         int closed = 0;
+        int failed = 0;
         for (OrderEntity order : expired) {
-            if (closeOne(order.getOrderNo())) {
-                closed++;
+            // 同样要隔离异常:一笔失败不能中断整批,否则剩下 199 笔要等下一轮(5 分钟后)。
+            // 这里【不重入队】:订单号来自 DB 而不是队列,重入队会和队列里可能还存在的
+            // 同一笔单重复;扫表本身就是兜底,下一轮自然会再扫到它。
+            try {
+                if (closeOne(order.getOrderNo())) {
+                    closed++;
+                }
+            } catch (RuntimeException e) {
+                failed++;
+                log.warn("[订单] 扫表关单异常,留待下一轮 orderNo={} err={}",
+                        order.getOrderNo(), e.getMessage());
             }
         }
-        log.info("[订单] 超时关单扫描(兜底):待处理 {} 笔,实际关闭 {} 笔", expired.size(), closed);
+        log.info("[订单] 超时关单扫描(兜底):待处理 {} 笔,实际关闭 {} 笔,失败 {} 笔",
+                expired.size(), closed, failed);
     }
 
     /**

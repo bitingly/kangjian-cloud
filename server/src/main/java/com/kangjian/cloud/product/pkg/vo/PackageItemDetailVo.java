@@ -40,4 +40,18 @@ public class PackageItemDetailVo {
 
     @Schema(description = "项内排序")
     private Integer itemSort;
+
+    /* ---- 以下四个字段只给 MIS 编辑页 / 字典页用,C 端查询不投影它们 ---- */
+
+    @Schema(description = "检查组编码")
+    private String groupCode;
+
+    @Schema(description = "检查组状态:1启用 0停用")
+    private Integer groupStatus;
+
+    @Schema(description = "检查项状态:1启用 0停用")
+    private Integer itemStatus;
+
+    @Schema(description = "检查项单价(加项计价用)")
+    private java.math.BigDecimal price;
 }

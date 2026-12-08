@@ -51,43 +51,40 @@
           </div>
           <div class="kj-card-body">
             <div class="state-note">
-              勾选「本套餐不查」只影响本套餐，检查组本身不会变；上面「{{ form.groups.length }} 组 / {{ itemCount }} 项」仍是跟随检查组后的数量。
+              检查组是共享字典,套餐只能引用、不能改内容 —— 要改组名或增删检查项,请到
+              <el-button link type="primary" size="small" @click="goDict">「检查组管理」</el-button>。
+              勾选「本套餐不查」只影响本套餐,不影响其他引用该组的套餐。
             </div>
             <el-collapse v-model="activeGroups">
               <el-collapse-item v-for="(g, gi) in form.groups" :key="gi" :name="gi">
                 <template #title>
                   <span class="group-title">{{ g.name }}</span>
                   <el-tag size="small" effect="plain" style="margin-left: 8px">{{ g.items.length }} 项</el-tag>
-                  <el-tag v-if="g.owned === false" size="small" type="warning" effect="plain" style="margin-left: 6px">共享组 · 只读</el-tag>
+                  <el-tag size="small" type="warning" effect="plain" style="margin-left: 6px">引用 · 只读</el-tag>
+                  <el-tag
+                    v-if="g.status !== undefined && g.status !== 1"
+                    size="small"
+                    type="danger"
+                    effect="plain"
+                    style="margin-left: 6px"
+                  >字典已停用</el-tag>
                 </template>
-                <div v-if="g.owned === false" class="kj-muted" style="font-size: 12.5px; margin-bottom: 6px">
-                  共享检查组：所有引用它的套餐共用同一份内容。要改内容请到「检查组」管理，或删掉本组改用专属组。
-                  组内增删项不可用，但「本套餐不查」可以单独勾选 —— 那只对本套餐生效，不影响其他套餐。
-                </div>
                 <div class="group-bar">
-                  <span class="kj-muted" style="font-size: 12.5px">组名</span>
-                  <el-input v-model="g.name" size="small" placeholder="检查组名称" style="width: 180px" :disabled="g.owned === false" />
-                  <el-button text type="danger" size="small" @click="removeGroup(gi)">删除本组</el-button>
+                  <span class="kj-muted" style="font-size: 12.5px">编码 {{ g.code || '—' }}</span>
+                  <el-button text type="danger" size="small" @click="removeGroup(gi)">取消引用</el-button>
                 </div>
                 <el-table :data="g.items" size="small" border>
                   <el-table-column label="检查项" min-width="130">
-                    <template #default="{ row }"><el-input v-model="row.name" size="small" :disabled="g.owned === false" /></template>
+                    <template #default="{ row }"><span>{{ row.name }}</span></template>
                   </el-table-column>
                   <el-table-column label="单位" width="85">
-                    <template #default="{ row }"><el-input v-model="row.unit" size="small" placeholder="g/L" :disabled="g.owned === false" /></template>
+                    <template #default="{ row }"><span>{{ row.unit || '—' }}</span></template>
                   </el-table-column>
                   <el-table-column label="参考范围" min-width="120">
-                    <template #default="{ row }"><el-input v-model="row.refRange" size="small" placeholder="115-150" :disabled="g.owned === false" /></template>
+                    <template #default="{ row }"><span>{{ row.refRange || '—' }}</span></template>
                   </el-table-column>
                   <el-table-column label="类型" width="100">
-                    <template #default="{ row }">
-                      <el-select v-model="row.resultType" size="small" :disabled="g.owned === false">
-                        <el-option :value="1" label="数值" />
-                        <el-option :value="2" label="阴阳性" />
-                        <el-option :value="3" label="文本" />
-                        <el-option :value="4" label="图片" />
-                      </el-select>
-                    </template>
+                    <template #default="{ row }"><span>{{ resultTypeText(row.resultType) }}</span></template>
                   </el-table-column>
                   <el-table-column label="本套餐不查" width="105" align="center">
                     <template #default="{ row }">
@@ -100,38 +97,7 @@
                       <el-checkbox v-else v-model="row.excluded" />
                     </template>
                   </el-table-column>
-                  <el-table-column v-if="g.owned !== false" width="60">
-                    <template #default="scope">
-                      <el-button text type="danger" size="small" @click="removeItem(gi, scope.$index)">删</el-button>
-                    </template>
-                  </el-table-column>
                 </el-table>
-                <div v-if="g.owned !== false" class="add-row">
-                  <el-select
-                    v-model="picked[gi]"
-                    multiple
-                    filterable
-                    collapse-tags
-                    collapse-tags-tooltip
-                    placeholder="从检查项库选择，可多选"
-                    size="small"
-                    style="flex: 1; min-width: 200px"
-                  >
-                    <el-option-group v-for="grp in libraryGroups" :key="grp.name" :label="grp.name">
-                      <el-option
-                        v-for="it in grp.items"
-                        :key="it.itemId"
-                        :label="itemLabel(it)"
-                        :value="it.itemId"
-                      />
-                    </el-option-group>
-                  </el-select>
-                  <el-button size="small" type="primary" @click="addPicked(gi)">加入本组</el-button>
-                </div>
-                <div v-if="g.owned !== false" class="add-row">
-                  <el-input v-model="newItem[gi]" placeholder="或手填检查项名称" size="small" style="width: 180px" />
-                  <el-button size="small" @click="addItem(gi)">添加</el-button>
-                </div>
               </el-collapse-item>
             </el-collapse>
           </div>
@@ -302,7 +268,6 @@ const form = reactive({
   ],
 })
 
-const newItem = reactive({})
 const itemCount = computed(() => form.groups.reduce((s, g) => s + g.items.length, 0))
 
 // 项级例外：本套餐对检查项的两类差异 ——「本套餐不查」和「额外加项」。
@@ -321,9 +286,8 @@ const excludedCount = computed(() => {
   return n
 })
 
-// 可复用的检查项库：公共检查组下的项，加进套餐时一并带出单位 / 参考范围 / 类型
+// 可复用的检查项库:公共检查组下的项。「+ 添加检查组」与「额外加项」都从这里选。
 const libraryItems = ref([])
-const picked = reactive({})
 
 const libraryGroups = computed(() => {
   const map = new Map()
@@ -450,14 +414,26 @@ function toggleGroupPick(name) {
   else groupPick.value.push(name)
 }
 
+/**
+ * 引用选中的检查组。
+ *
+ * <b>必须带上 groupId</b>:后端现在只认「引用」(纯引用模型),没有 groupId 的组
+ * 会被直接拒(报错提示去字典页建组),而不是像老实现那样复制成专属组。
+ * 组内容(items)只是回显用,后端 saveGroups 一律忽略。
+ */
 function addPickedGroups() {
   let added = 0
   for (const name of groupPick.value) {
     const lg = libraryGroups.value.find((x) => x.name === name)
     if (!lg) continue
+    const groupId = lg.items.length > 0 ? lg.items[0].groupId : null
+    if (groupId === null || groupId === undefined) continue
     form.groups.push({
+      groupId,
+      code: lg.items[0]?.groupCode ?? null,
       name,
       items: lg.items.map((it) => ({
+        itemId: it.itemId,
         name: it.itemName,
         unit: it.unit || '',
         refRange: it.refRange || '',
@@ -470,63 +446,28 @@ function addPickedGroups() {
   groupPick.value = []
   if (added) {
     activeGroups.value = [form.groups.length - 1]
-    ElMessage.success(`已添加 ${added} 个检查组`)
+    ElMessage.success(`已引用 ${added} 个检查组`)
   }
 }
 
-async function addEmptyGroup() {
-  try {
-    const { value } = await ElMessageBox.prompt('请输入检查组名称', '新建空组', {
-      confirmButtonText: '添加',
-      cancelButtonText: '取消',
-      inputPattern: /^\S.{0,49}$/,
-      inputErrorMessage: '名称 1-50 个字，且不能以空格开头',
-    })
-    groupPicker.value = false
-    form.groups.push({ name: value.trim(), items: [] })
-    activeGroups.value = [form.groups.length - 1]
-  } catch {
-    // 用户取消，不处理
-  }
-}
-
+/**
+ * 取消引用一个检查组。
+ *
+ * 只从本套餐移除引用,不删组本身(组是共享字典,别的套餐还在用)。
+ * 后端 saveGroups 收到「本次没点到的组」会删关联,组与项一行不动。
+ */
 function removeGroup(gi) {
   form.groups.splice(gi, 1)
-  picked[gi] = []
 }
 
-function addPicked(gi) {
-  const ids = picked[gi] || []
-  if (!ids.length) return ElMessage.warning('请先从检查项库选择')
-  const byId = new Map(libraryItems.value.map((it) => [it.itemId, it]))
-  const exist = new Set(form.groups[gi].items.map((x) => x.name))
-  let added = 0
-  for (const id of ids) {
-    const it = byId.get(id)
-    if (!it || exist.has(it.itemName)) continue
-    form.groups[gi].items.push({
-      name: it.itemName,
-      unit: it.unit || '',
-      refRange: it.refRange || '',
-      resultType: it.resultType || 1,
-    })
-    exist.add(it.itemName)
-    added++
-  }
-  picked[gi] = []
-  if (added) ElMessage.success(`已加入 ${added} 项`)
-  else ElMessage.info('所选项目都已经在这个组里了')
+const RESULT_TYPE_TEXT = { 1: '数值', 2: '阴阳性', 3: '文本', 4: '图片' }
+function resultTypeText(t) {
+  return RESULT_TYPE_TEXT[t] ?? t ?? '—'
 }
 
-function addItem(gi) {
-  const name = (newItem[gi] || '').trim()
-  if (!name) return ElMessage.warning('请输入检查项名称')
-  form.groups[gi].items.push({ name, unit: '', refRange: '', resultType: 1 })
-  newItem[gi] = ''
-}
-
-function removeItem(gi, ii) {
-  form.groups[gi].items.splice(ii, 1)
+/** 跳到检查组字典页:组内容只能在那里改,这里只读 */
+function goDict() {
+  router.push('/group')
 }
 
 // 回显项级例外：state=0 → 在对应的基线项上勾「本套餐不查」；state=1 → 进加项列表。
@@ -577,6 +518,9 @@ async function onSave() {
   try {
     const payload = {
       ...form,
+      // 只提交引用关系:后端 saveGroups 只读 groupId,组与项的内容一律不改。
+      // 不带 items 既减小请求体,也让「套餐不拥有组内容」这件事在契约上写明。
+      groups: form.groups.map((g) => ({ groupId: g.groupId })),
       groupCount: form.groups.length,
       itemCount: itemCount.value,
     }
@@ -624,14 +568,12 @@ onMounted(async () => {
     Object.assign(form, data)
     // 详情接口的 status 是 1/0，表单 radio 的取值是「上线」「下线」；不转会导致两个都不选中
     form.status = data.status === 0 ? '下线' : '上线'
-    // 管理端详情返回的就是可编辑结构(name / unit / refRange / resultType)，与表单字段一一对应
-    // groupId / itemId 必须原样带回：后端按它们做增量 diff，丢了就只能当新组/新项插，
-    // 结果是每次保存都重建一堆重复的检查组（历史 bug）。
+    // 管理端详情返回的是只读的引用结构;groupId / itemId 原样带回,
+    // 后端 saveGroups 只按 groupId 维护引用关系,组与项的内容一律不改。
     form.groups = (data.groups || []).map((g) => ({
       groupId: g.groupId ?? null,
       code: g.code ?? null,
-      // 共享组(owned=false)在套餐编辑页只读:内容归共享组自己管,这里改了也会被后端忽略
-      owned: g.owned !== false,
+      status: g.status,
       name: g.name,
       items: (g.items || []).map((it) => ({
         itemId: it.itemId ?? null,
@@ -641,9 +583,8 @@ onMounted(async () => {
         resultType: it.resultType || 1,
       })),
     }))
-    if (!form.groups.length) {
-      form.groups = [{ name: '一般检查', items: [] }]
-    }
+    // 不再兜底造一个「一般检查」空组:纯引用模型下没有 groupId 的组会被后端直接拒。
+    // 套餐没有引用任何组是合法状态(新建套餐尚未选组),用空数组表达。
     // 项级例外回显：必须在 form.groups 回填之后（要在基线项上按 itemId 找行打勾）
     resetItemStates(data.itemStates)
     // 老数据的分类可能已下线或改名,兜底到第一个可选值,避免下拉显示空白

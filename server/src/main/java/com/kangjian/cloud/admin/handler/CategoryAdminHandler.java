@@ -1,6 +1,7 @@
 package com.kangjian.cloud.admin.handler;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.kangjian.cloud.admin.mapper.AdminReferenceMapper;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.admin.support.AdminLookupService;
 import com.kangjian.cloud.common.exception.BizException;
@@ -31,6 +32,8 @@ public class CategoryAdminHandler extends AdminCrudHandler<CategoryEntity> {
     private final CategoryMapper categoryMapper;
     private final AdminLookupService lookup;
     private final PackageCacheService packageCacheService;
+    /** 删除前的跨表引用校验 */
+    private final AdminReferenceMapper referenceMapper;
 
     @Override
     public String domain() {
@@ -129,6 +132,25 @@ public class CategoryAdminHandler extends AdminCrudHandler<CategoryEntity> {
     @Override
     protected void afterUpdate(CategoryEntity entity, Map<String, Object> dto) {
         packageCacheService.evictAllAfterCommit();
+    }
+
+    /**
+     * 删除前:分类下还有套餐就拒绝。
+     *
+     * <p>套餐详情 / 列表里的「分类名」是按 {@code category_id} 现查的,分类被删后那些套餐的
+     * 分类名会变成空 —— 运营只是删一个空分类,却让一批套餐看起来没有分类。
+     * 要删先把这些套餐改到别的分类下,或者把它们也下线。
+     *
+     * <p>这里没有「级联」可言:分类和套餐是「一対多」的归属关系,不是「整体与部分」。
+     * 把一批套餐跟着分类一起删掉,等于替人决定了一批商品的去留。
+     */
+    @Override
+    protected void beforeDelete(CategoryEntity entity) {
+        long packages = referenceMapper.countPackagesByCategory(entity.getId());
+        if (packages > 0) {
+            throw new BizException("该分类下还有 " + packages + " 个套餐,不能删除;"
+                    + "请先把这些套餐移到其他分类");
+        }
     }
 
     /** 删掉分类后,原来那些套餐的详情里分类名会变空,同样要批量失效 */

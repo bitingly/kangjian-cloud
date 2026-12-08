@@ -20,10 +20,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -88,7 +90,6 @@ class AppointmentCreateServiceTest {
     @DisplayName("订单未支付:拒绝预约")
     void unpaidOrder_rejected() {
         given(orderMapper.selectOne(any())).willReturn(order(0));       // 0 = 待支付
-        given(appointmentMapper.selectOne(any())).willReturn(null);
 
         assertThatThrownBy(() -> service.create(dto()))
                 .isInstanceOf(BizException.class)
@@ -98,9 +99,10 @@ class AppointmentCreateServiceTest {
     }
 
     @Test
-    @DisplayName("重复提交:返回已存在的有效预约,不重复占号")
+    @DisplayName("重复提交同一条明细:返回已存在的有效预约,不重复占号")
     void duplicateSubmit_returnsExisting() {
         given(orderMapper.selectOne(any())).willReturn(order(1));
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
         AppointmentEntity exist = new AppointmentEntity();
         exist.setId(9L);
         exist.setApptNo("AP20261201120000001");
@@ -120,9 +122,9 @@ class AppointmentCreateServiceTest {
     @DisplayName("号源已约满:拒绝,且不生成预约单")
     void scheduleFull_rejected() {
         given(orderMapper.selectOne(any())).willReturn(order(1));
-        given(appointmentMapper.selectOne(any())).willReturn(null);
-        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(1);   // 抢占成功
         given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
+        given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(appointmentMapper.selectList(any())).willReturn(List.of());
         given(scheduleMapper.selectOne(any())).willReturn(schedule());
         // 号源层抛"已约满" = Redis 预扣与库条件更新都没拿到号
         doThrow(new BizException("该时段已约满,请换一个时段"))
@@ -135,64 +137,130 @@ class AppointmentCreateServiceTest {
         verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
     }
 
-    // ---------------------------------------------------------------- 并发抢占(CAS)
+    // ---------------------------------------------------------------- 一单多套餐(P0-2)
 
     @Test
-    @DisplayName("约号成功:先条件更新抢占订单,再扣号源、写预约单")
+    @DisplayName("一单多套餐:第二条明细能接着约,不受订单已是「已预约」影响")
+    void multiItem_secondItemCanStillBook() {
+        // 订单已经是 2(第一条明细约过了),第二条明细照样要能约
+        given(orderMapper.selectOne(any())).willReturn(order(2));
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item(), item2()));
+        // 第一条明细(200)已有有效预约,第二条(201)没有
+        AppointmentEntity firstAppt = new AppointmentEntity();
+        firstAppt.setId(9L);
+        firstAppt.setOrderItemId(200L);
+        firstAppt.setStatus(0);
+        given(appointmentMapper.selectList(any())).willReturn(List.of(firstAppt));
+        given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(scheduleMapper.selectOne(any())).willReturn(schedule());
+
+        AppointmentVO vo = service.create(dto());
+
+        assertThat(vo).isNotNull();
+        // 关键:约的是第二条明细的套餐(2),不是第一条的(1)
+        ArgumentCaptor<AppointmentEntity> captor = ArgumentCaptor.forClass(AppointmentEntity.class);
+        verify(appointmentMapper).insert(captor.capture());
+        assertThat(captor.getValue().getOrderItemId()).isEqualTo(201L);
+        assertThat(captor.getValue().getPackageId()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("一单多套餐:所有明细都约过了,再约要明确报错")
+    void multiItem_allBooked_rejected() {
+        given(orderMapper.selectOne(any())).willReturn(order(2));
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item(), item2()));
+        AppointmentEntity a1 = new AppointmentEntity();
+        a1.setOrderItemId(200L);
+        a1.setStatus(0);
+        AppointmentEntity a2 = new AppointmentEntity();
+        a2.setOrderItemId(201L);
+        a2.setStatus(0);
+        given(appointmentMapper.selectList(any())).willReturn(List.of(a1, a2));
+
+        assertThatThrownBy(() -> service.create(dto()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("都已预约");
+
+        verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
+    }
+
+    @Test
+    @DisplayName("指定 orderItemId:约的就是那条明细")
+    void explicitOrderItemId_booksThatItem() {
+        given(orderMapper.selectOne(any())).willReturn(order(1));
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item(), item2()));
+        given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(scheduleMapper.selectOne(any())).willReturn(schedule());
+
+        AppointmentCreateDTO d = dto();
+        d.setOrderItemId(201L);
+        service.create(d);
+
+        ArgumentCaptor<AppointmentEntity> captor = ArgumentCaptor.forClass(AppointmentEntity.class);
+        verify(appointmentMapper).insert(captor.capture());
+        assertThat(captor.getValue().getOrderItemId()).isEqualTo(201L);
+    }
+
+    @Test
+    @DisplayName("指定 orderItemId 但不属于本订单:拒绝(防越权约别人的明细)")
+    void explicitOrderItemId_notOwned_rejected() {
+        given(orderMapper.selectOne(any())).willReturn(order(1));
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
+
+        AppointmentCreateDTO d = dto();
+        d.setOrderItemId(999L);      // 不在本订单的明细里
+
+        assertThatThrownBy(() -> service.create(d))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("不属于该订单");
+
+        verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
+    }
+
+    // ---------------------------------------------------------------- 并发(唯一索引)
+
+    @Test
+    @DisplayName("约号成功:先扣号源、写预约单,最后条件更新订单状态")
     void create_claimsOrderBeforeBooking() {
         given(orderMapper.selectOne(any())).willReturn(order(1));
-        given(appointmentMapper.selectOne(any())).willReturn(null);
-        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(1);   // CAS 抢到
         given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
+        given(appointmentMapper.selectOne(any())).willReturn(null);
+        given(appointmentMapper.selectList(any())).willReturn(List.of());
         given(scheduleMapper.selectOne(any())).willReturn(schedule());
         // 扣号源是 void:不抛异常即视为成功
 
         AppointmentVO vo = service.create(dto());
 
         assertThat(vo).isNotNull();
-        // 顺序就是并发正确性:必须"先占单、再扣号"。
-        // 谁把 CAS 挪回方法末尾,这条立刻红。
-        InOrder inOrder = inOrder(orderMapper, scheduleStockService, appointmentMapper);
-        inOrder.verify(orderMapper).update(any(OrderEntity.class), any());
+        // 顺序就是并发正确性:必须"先扣号、再插单"。谁把顺序颠倒,这条立刻红。
+        InOrder inOrder = inOrder(scheduleStockService, appointmentMapper);
         inOrder.verify(scheduleStockService).deduct(anyLong(), anyInt());
         inOrder.verify(appointmentMapper).insert(any(AppointmentEntity.class));
-        // 订单状态只由这条 CAS 更新,末尾不该再有全字段回写(会覆盖并发的取消/退款)
+        // 订单状态只由条件更新改,末尾不该有全字段回写(会覆盖并发的取消/退款)
         verify(orderMapper, never()).updateById(any(OrderEntity.class));
     }
 
     @Test
-    @DisplayName("并发抢占失败:返回对手已生成的预约,不重复扣号源")
+    @DisplayName("并发撞唯一索引:返回对手已生成的预约,不重复扣号源")
     void create_lostRace_returnsWinnerAppointment() {
         given(orderMapper.selectOne(any())).willReturn(order(1));
+        given(orderItemMapper.selectList(any())).willReturn(List.of(item()));
+        given(appointmentMapper.selectList(any())).willReturn(List.of());
+        // 第一次是④的幂等查询(查不到),第二次是撞索引后的加锁回查(查到对手写的单)
         AppointmentEntity winner = new AppointmentEntity();
         winner.setId(11L);
         winner.setApptNo("AP20261206120000009");
         winner.setMemberName("张三");
         winner.setStatus(0);
-        // 第一次是②的幂等查询(查不到),第二次是抢输后的重查(查到对手写的单)
         given(appointmentMapper.selectOne(any())).willReturn(null, winner);
-        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(0);   // CAS 抢输
+        given(scheduleMapper.selectOne(any())).willReturn(schedule());
+        // 唯一索引拦下后到的那一个
+        doThrow(new DuplicateKeyException("uk_appt_active_order_item"))
+                .when(appointmentMapper).insert(any(AppointmentEntity.class));
 
         AppointmentVO vo = service.create(dto());
 
         assertThat(vo.getApptNo()).isEqualTo("AP20261206120000009");
-        verify(scheduleStockService, never()).deduct(anyLong(), anyInt());
-        verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
-    }
-
-    @Test
-    @DisplayName("订单状态被别的链路改掉:报状态变化,不扣号源")
-    void create_orderStatusChanged_rejected() {
-        given(orderMapper.selectOne(any())).willReturn(order(1));
-        given(appointmentMapper.selectOne(any())).willReturn(null);
-        given(orderMapper.update(any(OrderEntity.class), any())).willReturn(0);   // 抢输且无预约
-
-        assertThatThrownBy(() -> service.create(dto()))
-                .isInstanceOf(BizException.class)
-                .hasMessageContaining("订单状态已变化");
-
-        verify(scheduleStockService, never()).deduct(anyLong(), anyInt());
-        verify(appointmentMapper, never()).insert(any(AppointmentEntity.class));
     }
 
     // ---------------------------------------------------------------- 脱敏(纯函数)
@@ -247,6 +315,16 @@ class AppointmentCreateServiceTest {
         i.setOrderId(100L);
         i.setPackageId(1L);
         i.setPackageName("入职体检套餐 A");
+        return i;
+    }
+
+    /** 同一订单的第二条明细(另一个套餐) */
+    private static OrderItemEntity item2() {
+        OrderItemEntity i = new OrderItemEntity();
+        i.setId(201L);
+        i.setOrderId(100L);
+        i.setPackageId(2L);
+        i.setPackageName("入职体检套餐 B");
         return i;
     }
 

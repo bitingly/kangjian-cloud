@@ -6,6 +6,7 @@ import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.entity.OrderItemEntity;
 import com.kangjian.cloud.order.mapper.OrderItemMapper;
 import com.kangjian.cloud.order.mapper.OrderMapper;
+import com.kangjian.cloud.order.service.OrderDelayQueue;
 import com.kangjian.cloud.payment.channel.PayContext;
 import com.kangjian.cloud.config.PayProperties;
 import com.kangjian.cloud.payment.channel.PayResult;
@@ -50,6 +51,8 @@ public class PaymentService {
     private final Map<String, PaymentChannel> channels;
     private final PayProperties properties;
     private final PlatformTransactionManager transactionManager;
+    /** 支付成功后把订单从超时延迟队列摘掉(避免到期被空扫一次) */
+    private final OrderDelayQueue delayQueue;
 
     /**
      * 发起支付。本方法不能加 @Transactional。
@@ -186,6 +189,10 @@ public class PaymentService {
                 : "QUERY" + System.currentTimeMillis();
         // 实收金额传到 markPaid 做最后一道比对。入账才开事务,查单的网络耗时留在事务外
         inTransaction(() -> markPaid(payNo, tradeNo, paidAmount, rawNotify));
+        // 入账已提交 → 订单不会再超时,主动从延迟队列摘掉,免得到期后被空扫一次。
+        // 放在事务【外】:事务内摘掉后若回滚,队列里这笔单就没了,再也没人关它。
+        // remove 内部已 catch,失败只 warn,不影响支付结果。
+        delayQueue.remove(payment.getOrderNo());
         return true;
     }
 

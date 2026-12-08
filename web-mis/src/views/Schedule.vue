@@ -154,7 +154,6 @@ async function onGenerate() {
           date,
           timeSlot,
           capacity: dlg.capacity,
-          booked: 0,
           status: '启用',
         })
         count++

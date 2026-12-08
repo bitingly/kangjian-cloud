@@ -8,8 +8,11 @@ import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.exam.entity.ExamRecordEntity;
 import com.kangjian.cloud.exam.mapper.ExamRecordMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
+import com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo;
 import com.kangjian.cloud.product.pkg.vo.PackageItemVo;
 import com.kangjian.cloud.report.entity.ReportEntity;
+import com.kangjian.cloud.report.entity.ReportItemEntity;
+import com.kangjian.cloud.report.mapper.ReportItemMapper;
 import com.kangjian.cloud.report.mapper.ReportMapper;
 import com.kangjian.cloud.report.support.ReportValueFactory;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -49,6 +53,7 @@ class ReportGenerateServiceTest {
     @Mock private CheckinMapper checkinMapper;
     @Mock private PackageMapper packageMapper;
     @Mock private ReportMapper reportMapper;
+    @Mock private ReportItemMapper reportItemMapper;
     @Mock private ExamRecordMapper examRecordMapper;
 
     @InjectMocks private ReportGenerateService service;
@@ -73,7 +78,7 @@ class ReportGenerateServiceTest {
     }
 
     @Test
-    @DisplayName("正常路径:生成报告记录 + 回写预约/排队状态,不写任何报告明细")
+    @DisplayName("正常路径:生成报告 + 固化录入清单 + 回写预约/排队状态")
     void generate_success() {
         given(appointmentMapper.selectById(100L)).willReturn(appt());
         given(reportMapper.selectOne(any())).willReturn(null);
@@ -81,6 +86,7 @@ class ReportGenerateServiceTest {
         checkin.setId(11L);
         given(checkinMapper.selectOne(any())).willReturn(checkin);
         given(packageMapper.selectItemsByPackageId(5L)).willReturn(items());
+        given(packageMapper.selectItemDetailsByPackageId(5L)).willReturn(details());
         given(examRecordMapper.selectOne(any())).willReturn(null);
         // MyBatis-Plus 的 insert 会回填自增 id,这里手工模拟
         given(reportMapper.insert(any(ReportEntity.class))).willAnswer(inv -> {
@@ -101,6 +107,50 @@ class ReportGenerateServiceTest {
 
         // 体检记录被创建
         verify(examRecordMapper).insert(any(ExamRecordEntity.class));
+
+        // 关键:录入清单在生成时就固化成明细行,结果值留空等医生录入
+        ArgumentCaptor<ReportItemEntity> itemCaptor = ArgumentCaptor.forClass(ReportItemEntity.class);
+        verify(reportItemMapper, times(3)).insert(itemCaptor.capture());
+        List<ReportItemEntity> rows = itemCaptor.getAllValues();
+        assertThat(rows).allSatisfy(row -> {
+            assertThat(row.getReportId()).isEqualTo(99L);
+            assertThat(row.getResultValue()).isNull();      // 还没录入
+            assertThat(row.getAbnormalFlag()).isZero();
+        });
+        // 参考范围是快照
+        assertThat(rows.get(2).getItemName()).isEqualTo("谷丙转氨酶");
+        assertThat(rows.get(2).getRefRange()).isEqualTo("7-40");
+        // sort 从 0 连续递增
+        assertThat(rows).extracting(ReportItemEntity::getSort).containsExactly(0, 1, 2);
+    }
+
+    /** 录入清单固化用的明细项(带 itemId / resultType) */
+    private List<PackageItemDetailVo> details() {
+        PackageItemDetailVo a = new PackageItemDetailVo();
+        a.setItemId(1L);
+        a.setGroupName("一般检查");
+        a.setItemName("身高");
+        a.setUnit("cm");
+        a.setRefRange("—");
+        a.setResultType(1);
+
+        PackageItemDetailVo b = new PackageItemDetailVo();
+        b.setItemId(2L);
+        b.setGroupName("一般检查");
+        b.setItemName("血压");
+        b.setUnit("mmHg");
+        b.setRefRange("90-140/60-90");
+        b.setResultType(1);
+
+        PackageItemDetailVo c = new PackageItemDetailVo();
+        c.setItemId(3L);
+        c.setGroupName("血液检查");
+        c.setItemName("谷丙转氨酶");
+        c.setUnit("U/L");
+        c.setRefRange("7-40");
+        c.setResultType(1);
+
+        return List.of(a, b, c);
     }
 
     @Test

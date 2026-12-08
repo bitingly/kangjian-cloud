@@ -41,11 +41,11 @@
           <el-table-column label="操作" width="300" fixed="right">
             <template #default="{ row }">
               <div class="row-ops">
-                <!-- 主操作:待支付→去支付;已支付→去约号;已预约→查看预约 -->
+                <!-- 主操作:待支付→去支付;已支付/已预约→去约号;已预约→查看预约 -->
                 <el-button v-if="row.status === '待支付'" type="primary" size="small" @click="$router.push(`/pay/${row.orderNo}`)">去支付</el-button>
-                <el-button v-else-if="row.status === '已支付'" type="success" size="small" @click="onAppoint(row)">去约号</el-button>
-                <el-button v-else-if="row.status === '已预约'" type="success" plain size="small" @click="$router.push('/appointments')">查看预约</el-button>
-                <el-button v-else type="primary" plain size="small" @click="$router.push(`/orders/${row.orderNo}`)">详情</el-button>
+                <el-button v-else-if="row.status === '已支付' || row.status === '已预约'" type="success" size="small" @click="onAppoint(row)">去约号</el-button>
+                <el-button v-if="row.status === '已预约'" type="success" plain size="small" @click="$router.push('/appointments')">查看预约</el-button>
+                <el-button v-if="!['待支付', '已支付', '已预约'].includes(row.status)" type="primary" plain size="small" @click="$router.push(`/orders/${row.orderNo}`)">详情</el-button>
 
                 <!-- 次操作:取消 -->
                 <el-button
@@ -66,6 +66,18 @@
     <!-- 约号弹窗 -->
     <el-dialog v-model="dlg.visible" title="约号" width="520px">
       <el-form label-width="80px">
+        <!-- 一单多套餐时每条明细要各自约一次(一条明细 = 一个人次)。
+             以前写死 packageList[0],第二个套餐永远约不上,钱却已经付了。 -->
+        <el-form-item v-if="dlg.items.length > 1" label="体检项目">
+          <el-select v-model="dlg.orderItemId" placeholder="选择要预约的项目" style="width: 100%" @change="loadSlots">
+            <el-option
+              v-for="it in dlg.items"
+              :key="it.orderItemId"
+              :label="`${it.name}(×${it.quantity})`"
+              :value="it.orderItemId"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="体检人">
           <el-input v-model="dlg.memberName" placeholder="体检人真实姓名" maxlength="50" />
         </el-form-item>
@@ -110,7 +122,10 @@ const list = ref([])
 const status = ref('')
 
 const slots = ref([])
-const dlg = reactive({ visible: false, loading: false, order: null, date: '', slot: '', memberName: '', phone: '' })
+const dlg = reactive({
+  visible: false, loading: false, order: null, items: [],
+  orderItemId: null, date: '', slot: '', memberName: '', phone: '',
+})
 
 async function load() {
   loading.value = true
@@ -124,6 +139,9 @@ async function load() {
 
 function onAppoint(row) {
   dlg.order = row
+  dlg.items = row.packageList || []
+  // 默认选第一条明细;多套餐时用户可在弹窗里改
+  dlg.orderItemId = dlg.items[0]?.orderItemId ?? null
   dlg.date = row.appointmentDate || new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   dlg.slot = ''
   dlg.memberName = ''
@@ -134,15 +152,15 @@ function onAppoint(row) {
 
 async function loadSlots() {
   if (!dlg.date) return
-  // 用【这笔订单自己的】套餐和门店查号源
-  //   写死 packageId=1 的后果:买的是套餐 B 也去查套餐 A 的号源 → 约号时后端查不到 → 报"该日期时段不可预约"
-  const pkg = dlg.order?.packageList?.[0]
-  if (!pkg?.packageId) {
+  // 用【这次要约的那条明细的】套餐和门店查号源。
+  //   写死 packageList[0] 的后果:买的是套餐 B 也去查套餐 A 的号源 → 约号时后端查不到 → 报"该日期时段不可预约"
+  const item = dlg.items.find((i) => i.orderItemId === dlg.orderItemId)
+  if (!item?.packageId) {
     ElMessage.warning('订单里没有体检项目')
     return
   }
   slots.value = await listSchedules({
-    packageId: pkg.packageId,
+    packageId: item.packageId,
     storeId: dlg.order.storeId,
     date: dlg.date,
   })
@@ -159,6 +177,8 @@ async function doAppoint() {
 
     const appt = await createAppointment({
       orderNo: dlg.order.orderNo,
+      // 多套餐订单必须指明约哪条明细;后端会校验它属于本订单
+      orderItemId: dlg.orderItemId,
       date: dlg.date,
       timeSlot: dlg.slot,
       memberName: dlg.memberName.trim(),

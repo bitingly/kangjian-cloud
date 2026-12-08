@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -54,6 +55,8 @@ public class OrderCancelService {
     private final CouponUserMapper couponUserMapper;
     private final RefundExecutor refundExecutor;
     private final PlatformTransactionManager transactionManager;
+    /** 订单取消后从超时延迟队列摘掉(避免到期被空扫一次) */
+    private final OrderDelayQueue delayQueue;
 
     /**
      * 取消订单(对外入口)。
@@ -65,7 +68,9 @@ public class OrderCancelService {
         // ① 事务 A:校验 + 落"处理中"退款单(不调渠道)
         RefundTask task = tx().execute(status -> prepare(orderNo, customerId, reason));
         if (task == null) {
-            // 未支付过:不涉及钱,事务 A 里已经取消完了
+            // 未支付过:不涉及钱,事务 A 里已经取消完了。
+            // 事务已提交 → 订单不会再超时,主动从延迟队列摘掉(放事务外,回滚时不会误删队列项)
+            delayQueue.remove(orderNo);
             return;
         }
 
@@ -82,6 +87,8 @@ public class OrderCancelService {
         // ③ 事务 B:退款单置 3 + 订单置已取消/已退款 + 取消预约还号
         String tradeNo = result.getTradeNo();
         tx().executeWithoutResult(status -> finishRefunded(task, tradeNo));
+        // 事务 B 已提交 → 订单已取消,不会再超时,主动从延迟队列摘掉
+        delayQueue.remove(orderNo);
     }
 
     /**
@@ -110,17 +117,15 @@ public class OrderCancelService {
 
         String cancelReason = StringUtils.hasText(reason) ? reason.trim() : "用户主动取消";
 
-        // 已预约 → 记下预约,等钱退回来再一起取消(见 finishRefunded)
-        AppointmentEntity appt = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
-                .eq(AppointmentEntity::getOrderId, order.getId())
-                // 已改约(3)的预约也要一起取消并还号,否则取消订单后用户还留着一次体检预约
-                .in(AppointmentEntity::getStatus, 0, 3)
-                .last("limit 1"));
+        // 已预约 → 记下【全部】有效预约,等钱退回来再一起取消(见 finishRefunded)。
+        //   旧实现 limit 1 只取一张:一单多套餐时另一张预约会被漏掉 ——
+        //   订单取消了但预约还在,号源白占着,用户手上还留着一张作废的预约单。
+        //   已改约(3)的预约也要一起取消并还号,否则取消订单后用户还留着一次体检预约。
+        List<AppointmentEntity> appts = activeAppointments(order.getId());
 
         // ---------- 没付过钱:直接取消,不动渠道 ----------
         if (!Integer.valueOf(1).equals(order.getPayStatus())) {
-            cancelAppointment(appt == null ? null : appt.getId(),
-                    appt == null ? null : appt.getScheduleId());
+            cancelAppointments(appts);
 
             OrderEntity update = new OrderEntity();
             update.setId(order.getId());                // 必须设置,否则 WHERE id = null 会更新 0 行
@@ -131,7 +136,8 @@ public class OrderCancelService {
             // 取消成功 → 把本单核销掉的优惠券还回去(和上面同一事务,券不会白丢)
             returnCoupon(order.getId());
 
-            log.info("[订单] 取消成功(未支付,无需退款) orderNo={} 原状态={}", orderNo, order.getStatus());
+            log.info("[订单] 取消成功(未支付,无需退款) orderNo={} 原状态={} 取消预约={} 张",
+                    orderNo, order.getStatus(), appts.size());
             return null;
         }
 
@@ -180,12 +186,19 @@ public class OrderCancelService {
                 .reason(cancelReason)
                 .refundId(refund.getId())
                 .refundNo(refund.getRefundNo())
-                .apptId(appt == null ? null : appt.getId())
-                .scheduleId(appt == null ? null : appt.getScheduleId())
                 .build();
     }
 
-    /** 事务 B:渠道已经退钱了,把本地记录一次性对齐(一个事务,要么全成要么全不成) */
+    /** 该订单【全部】还没履约的预约(0 待体检 / 3 已改约);已完成(1)的不动 */
+    private List<AppointmentEntity> activeAppointments(Long orderId) {
+        return appointmentMapper.selectList(new LambdaQueryWrapper<AppointmentEntity>()
+                .eq(AppointmentEntity::getOrderId, orderId)
+                .in(AppointmentEntity::getStatus, 0, 3));
+    }
+
+    /**
+     * 事务 B:渠道已经退钱了,把本地记录一次性对齐(一个事务,要么全成要么全不成)
+     */
     private void finishRefunded(RefundTask task, String tradeNo) {
         RefundEntity refundUpdate = new RefundEntity();
         refundUpdate.setId(task.getRefundId());
@@ -194,7 +207,10 @@ public class OrderCancelService {
         refundUpdate.setTradeNo(tradeNo);              // 渠道退款流水,对账用
         refundMapper.updateById(refundUpdate);
 
-        cancelAppointment(task.getApptId(), task.getScheduleId());
+        // 事务 B 里重新查一遍,而不是用事务 A 的结果:两个事务之间预约可能已经变了
+        //   (用户在这期间自己取消了预约),按最新状态取消才不会误伤已完成的体检。
+        List<AppointmentEntity> appts = activeAppointments(task.getOrderId());
+        cancelAppointments(appts);
 
         OrderEntity orderUpdate = new OrderEntity();
         orderUpdate.setId(task.getOrderId());
@@ -206,8 +222,15 @@ public class OrderCancelService {
         // 退款成功 → 把本单核销掉的优惠券还回去(仍在事务 B 里,和订单状态一起提交)
         returnCoupon(task.getOrderId());
 
-        log.info("[订单] 退款完成并取消订单 orderNo={} refundNo={} 金额={} 渠道流水={}",
-                task.getOrderNo(), task.getRefundNo(), task.getAmount(), tradeNo);
+        log.info("[订单] 退款完成并取消订单 orderNo={} refundNo={} 金额={} 渠道流水={} 取消预约={} 张",
+                task.getOrderNo(), task.getRefundNo(), task.getAmount(), tradeNo, appts.size());
+    }
+
+    /** 取消【全部】待履约预约 + 逐张还号(空列表直接跳过) */
+    private void cancelAppointments(List<AppointmentEntity> appts) {
+        for (AppointmentEntity appt : appts) {
+            cancelAppointment(appt.getId(), appt.getScheduleId());
+        }
     }
 
     /** 取消预约 + 还号(可空;apptId 为空直接跳过) */

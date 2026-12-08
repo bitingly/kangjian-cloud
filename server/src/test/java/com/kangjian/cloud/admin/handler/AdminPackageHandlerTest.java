@@ -1,43 +1,43 @@
 package com.kangjian.cloud.admin.handler;
 
+import com.kangjian.cloud.admin.mapper.AdminReferenceMapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.category.mapper.CategoryMapper;
 import com.kangjian.cloud.product.pkg.cache.PackageCacheService;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageItemStateMapper;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
-import com.kangjian.cloud.product.pkg.vo.OwnedStructureRow;
+import com.kangjian.cloud.product.pkg.vo.GroupCodeVo;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * 套餐检查组结构的保存逻辑。
+ * 套餐保存的外壳行为:缓存失效、结构是否被动、引用校验的兜底。
  *
- * 只测编排(该建几组、几项、空组跳过、超限拦截、不传 groups 不动结构),
- * 具体 SQL 是否合法在 MySQL 上单独验过,这里不重复造数据库。
+ * <p>引用语义的细节(补关联 / 取消引用 / 重排序 / 幂等)在
+ * {@link AdminPackageSaveGroupsTest} 里钉;本类只管「改任何东西都要失效缓存」
+ * 「不传 groups 不动结构」「上限拦截」这类与具体语义无关的外壳。
+ *
+ * <p><b>为什么重写</b>:老用例断言的是「建 2 个组、3 个检查项」这类写时复制行为,
+ * 专属组取消后已不存在。
  */
 @ExtendWith(MockitoExtension.class)
 class AdminPackageHandlerTest {
@@ -52,13 +52,17 @@ class AdminPackageHandlerTest {
     @Mock
     private PackageCacheService packageCacheService;
 
-    /**
-     * 项级例外表。结构保存不碰它,但逻辑删项时要按 item_id 清例外
-     * ({@code deleteByItemIds}),所以必须注入 —— 不注入就是 NPE。
-     * 例外本身的行为在 {@code AdminPackageItemStatesTest} 里测。
-     */
+    /** 项级例外表:结构保存不再碰它(删项时清例外已随专属组取消),注入只为不 NPE */
     @Mock
     private PackageItemStateMapper packageItemStateMapper;
+
+    /** 删除前的跨表引用校验 + 删除后的级联清理 */
+    @Mock
+    private AdminReferenceMapper referenceMapper;
+
+    /** 级联删号源后失效 Redis 余量 */
+    @Mock
+    private ScheduleStockService scheduleStockService;
 
     @InjectMocks
     private AdminPackageHandler handler;
@@ -69,18 +73,12 @@ class AdminPackageHandlerTest {
         return e;
     }
 
-    /** 造一个前端提交结构:{name, items:[{name, note}]} */
-    private static Map<String, Object> group(String name, String... itemNames) {
+    /** 引用一个字典组:groupId 是唯一身份;items 只是回显,后端忽略 */
+    private static Map<String, Object> group(Long groupId, String name) {
         Map<String, Object> g = new LinkedHashMap<>();
+        g.put("groupId", groupId);
         g.put("name", name);
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (String n : itemNames) {
-            Map<String, Object> it = new LinkedHashMap<>();
-            it.put("name", n);
-            it.put("note", "");
-            items.add(it);
-        }
-        g.put("items", items);
+        g.put("items", List.of(Map.of("name", "身高体重")));
         return g;
     }
 
@@ -91,45 +89,28 @@ class AdminPackageHandlerTest {
         return dto;
     }
 
-    @Test
-    @DisplayName("两组三项:建 2 个组、2 条套餐关联、3 个检查项")
-    void createStructure() {
-        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of());
-        given(packageMapper.lastInsertId()).willReturn(11L, 12L);
-
-        Map<String, Object> dto = body(List.of(
-                group("一般检查", "身高体重", "血压"),
-                group("化验检查", "血常规")
-        ));
-
-        handler.afterInsert(pkg(7L), dto);
-
-        verify(packageMapper, times(2)).insertGroup(anyString(), anyString(), anyInt());
-        verify(packageMapper, times(2)).insertPackageGroup(eq(7L), anyLong(), anyInt());
-        // 签名跟着 insertItem(groupId, name, code, unit, refRange, resultType, sort) 走,
-        // 这里有 7 个参数(早先 5 参的旧签名已随"检查项库/结果类型"那次提交改成 7 参)
-        verify(packageMapper, times(3)).insertItem(anyLong(), anyString(), anyString(), anyString(),
-                anyString(), anyInt(), anyInt());
-        // 新建场景没有旧组,不该走到删除
-        verify(packageMapper, never()).deleteItemsByGroupIds(anyList());
+    private static GroupCodeVo codeVo(Long id, String code) {
+        GroupCodeVo vo = new GroupCodeVo();
+        vo.setId(id);
+        vo.setCode(code);
+        return vo;
     }
 
     @Test
-    @DisplayName("没有检查项的组不落库")
-    void skipEmptyGroup() {
-        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of());
-        given(packageMapper.lastInsertId()).willReturn(21L);
+    @DisplayName("新增套餐:引用两个组 → 补两条关联,零 insert 组/项")
+    void insertReferencesGroups() {
+        given(packageMapper.selectPackageGroupIds(7L)).willReturn(List.of());
+        given(packageMapper.selectGroupCodes(any()))
+                .willReturn(List.of(codeVo(11L, "GENERAL"), codeVo(12L, "BLOOD")));
 
-        Map<String, Object> dto = body(List.of(
-                group("空组"),
-                group("一般检查", "身高体重")
-        ));
+        handler.afterInsert(pkg(7L), body(List.of(
+                group(11L, "一般检查"),
+                group(12L, "化验检查")
+        )));
 
-        handler.afterInsert(pkg(8L), dto);
-
-        verify(packageMapper, times(1)).insertGroup(anyString(), anyString(), anyInt());
-        verify(packageMapper, times(1)).insertItem(anyLong(), anyString(), anyString(), anyString(),
-                anyString(), anyInt(), anyInt());
+        verify(packageMapper).insertPackageGroup(7L, 11L, 1);
+        verify(packageMapper).insertPackageGroup(7L, 12L, 2);
+        verify(packageCacheService).evictDetailAfterCommit(7L);
     }
 
     @Test
@@ -142,7 +123,7 @@ class AdminPackageHandlerTest {
 
         verify(packageMapper, never()).selectPackageGroupIds(anyLong());
         verify(packageMapper, never()).deletePackageGroupLinks(anyLong());
-        verify(packageMapper, never()).insertGroup(anyString(), anyString(), anyInt());
+        verify(packageMapper, never()).insertPackageGroup(anyLong(), anyLong(), anyInt());
     }
 
     @Test
@@ -170,61 +151,39 @@ class AdminPackageHandlerTest {
     void rejectTooManyGroups() {
         List<Map<String, Object>> groups = new ArrayList<>();
         for (int i = 0; i < 51; i++) {
-            groups.add(group("组" + i, "项" + i));
+            groups.add(group(100L + i, "组" + i));
         }
 
         assertThatThrownBy(() -> handler.afterInsert(pkg(10L), body(groups)))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("最多");
 
-        verify(packageMapper, never()).insertGroup(anyString(), anyString(), anyInt());
+        verify(packageMapper, never()).insertPackageGroup(anyLong(), anyLong(), anyInt());
     }
 
     @Test
-    @DisplayName("更新结构不再走旧的批量物理删除:三个旧方法一条都不该被调用")
-    void neverUsesBulkPhysicalDelete() {
-        // 库里一个专属组 101;102 / 103 是共享组(不在 code 前缀内,selectOwnedStructure 不会返回)
-        OwnedStructureRow owned = new OwnedStructureRow();
-        owned.setGroupId(101L);
-        owned.setGroupCode("PKG5_G1");
-        owned.setGroupName("一般检查");
-        owned.setGroupDeleted(0);
-        owned.setItemId(201L);
-        owned.setItemCode("PKG5_G1_I1");
-        owned.setItemName("身高体重");
-        owned.setItemDeleted(0);
-
-        given(packageMapper.selectOwnedStructure(5L, "PKG5!_G%")).willReturn(List.of(owned));
+    @DisplayName("★ 取消引用只删关联:绝不按套餐全删、绝不删组本体")
+    void unlinkNeverDeletesGroups() {
         given(packageMapper.selectPackageGroupIds(5L)).willReturn(List.of(101L, 102L, 103L));
+        given(packageMapper.selectGroupCodes(any())).willReturn(List.of(codeVo(101L, "GENERAL")));
 
-        // 带 code 回传,让专属组 101 能被认出来(前端新版本带 groupId,脚本只有 code)
-        Map<String, Object> dtoGroup = group("一般检查", "身高体重");
-        dtoGroup.put("code", "PKG5_G1");
+        handler.afterUpdate(pkg(5L), body(List.of(group(101L, "一般检查"))));
 
-        handler.afterUpdate(pkg(5L), body(List.of(dtoGroup)));
-
-        verify(packageMapper).updateGroup(101L, "一般检查", 1);
-
-        // 102 / 103 这次没出现在 dto 里 → 共享组取消引用,只删关联
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Collection<Long>> removedLinks = ArgumentCaptor.forClass(Collection.class);
-        verify(packageMapper).deleteLinksByGroupIds(eq(5L), removedLinks.capture());
-        assertThat(removedLinks.getValue()).containsExactlyInAnyOrder(102L, 103L);
-
-        // 旧实现的三条批量物理删除:全部下线
+        // 102 / 103 这次没出现 → 取消引用,只删关联
+        verify(packageMapper).deleteLinksByGroupIds(5L, List.of(102L, 103L));
+        // 按套餐全删会把仍要保留的 101 一起删掉 —— 绝不能调
         verify(packageMapper, never()).deletePackageGroupLinks(anyLong());
-        verify(packageMapper, never()).deleteItemsByGroupIds(anyList());
-        verify(packageMapper, never()).deleteGroupsByIds(anyList());
     }
 
     @Test
-    @DisplayName("检查项名称超长直接报错,不静默截断")
-    void rejectTooLongItemName() {
-        given(packageMapper.selectPackageGroupIds(anyLong())).willReturn(List.of());
-        String longName = "项".repeat(101);
+    @DisplayName("引用不存在的组:报错且不写库")
+    void rejectUnknownGroup() {
+        given(packageMapper.selectGroupCodes(any())).willReturn(List.of(codeVo(101L, "GENERAL")));
 
-        assertThatThrownBy(() -> handler.afterInsert(pkg(11L), body(List.of(group("组", longName)))))
+        assertThatThrownBy(() -> handler.afterInsert(pkg(11L), body(List.of(group(999L, "幽灵组")))))
                 .isInstanceOf(BizException.class)
-                .hasMessageContaining("检查项名称");
+                .hasMessageContaining("检查组不存在或已删除");
+
+        verify(packageMapper, never()).insertPackageGroup(anyLong(), anyLong(), anyInt());
     }
 }

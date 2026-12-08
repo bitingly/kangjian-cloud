@@ -3,6 +3,7 @@ package com.kangjian.cloud.admin.handler;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.admin.dto.AdminCrudQuery;
+import com.kangjian.cloud.admin.mapper.AdminReferenceMapper;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
@@ -45,6 +46,8 @@ public class AdminScheduleHandler extends AdminCrudHandler<ScheduleEntity> {
     private final PackageMapper packageMapper;
     /** 管理端改容量 / 停诊 / 删除后,Redis 里的余量必须失效,否则用户还能按旧余量预约 */
     private final ScheduleStockService scheduleStockService;
+    /** 删除 / 调容量前的实际预约数校验 */
+    private final AdminReferenceMapper referenceMapper;
 
     @Override
     public String domain() {
@@ -153,10 +156,10 @@ public class AdminScheduleHandler extends AdminCrudHandler<ScheduleEntity> {
         if (capacity != null) {
             entity.setCapacity(capacity);
         }
-        Integer booked = intOf(dto, "booked");
-        if (booked != null) {
-            entity.setBooked(booked);
-        }
+        // booked 绝不从 DTO 收:它是「已经约出去多少」的计数,只能由扣号(book +1)/
+        // 还号(release -1)维护。收前端传值意味着运营把 booked 改成 0 就能凭空造出
+        // capacity - 0 个可约号 —— 号源直接超卖,而且 booked 一旦和实际预约数对不上,
+        // 后面所有「是否约满」的判断都不可信。
         String status = text(dto, "status");
         if (StringUtils.hasText(status)) {
             entity.setStatus(codeOf(STATUS, status, "状态"));
@@ -182,12 +185,37 @@ public class AdminScheduleHandler extends AdminCrudHandler<ScheduleEntity> {
         }
     }
 
+    /**
+     * 修改前:容量不能小于「已经约出去的人数」。
+     *
+     * <p><b>为什么不能只信 {@code booked}:</b>它是靠「扣号 +1 / 还号 -1」维护的计数,
+     * 历史上只要出现过一次「扣了号但事务回滚没补回来」或种子数据不准,它就会和实际预约数
+     * 对不上(线上库里已经能查到 booked=10 而实际有效预约只有 2 的行)。
+     * 调小容量真正不能破坏的是「已经约出去的人」,所以底线取 booked 与实际有效预约数里
+     * 大的那个 —— 宁可少放号,也不能把已约的人挤掉。
+     */
     @Override
     protected void beforeUpdate(ScheduleEntity entity, Map<String, Object> dto) {
         Integer booked = entity.getBooked() == null ? 0 : entity.getBooked();
         Integer capacity = entity.getCapacity() == null ? 0 : entity.getCapacity();
-        if (capacity < booked) {
-            throw new BizException("容量不能小于已预约数(" + booked + ")");
+        long active = referenceMapper.countActiveAppointmentsBySchedule(entity.getId());
+        long floor = Math.max(booked, active);
+        if (capacity < floor) {
+            throw new BizException("容量不能小于已预约数(" + floor + ")");
+        }
+    }
+
+    /**
+     * 删除前:号源下还有有效预约就拒绝。
+     *
+     * <p>号源是物理删除(表无 deleted 列),删掉之后预约单上的 {@code schedule_id} 就指向空,
+     * 用户到店核验、还号、取消预约这几条链路全都查不到它。历史预约请改用「停诊」(status = 0)。
+     */
+    @Override
+    protected void beforeDelete(ScheduleEntity entity) {
+        long active = referenceMapper.countActiveAppointmentsBySchedule(entity.getId());
+        if (active > 0) {
+            throw new BizException("该号源已有 " + active + " 人预约,不能删除;请改为「停用」");
         }
     }
 

@@ -160,6 +160,7 @@ public class OrderQueryService {
     /** 明细转前端字段:package_name→name, sub_price→price */
     private static OrderItemVO toItemVO(OrderItemEntity i) {
         return OrderItemVO.builder()
+                .orderItemId(i.getId())
                 .packageId(i.getPackageId())
                 .name(i.getPackageName())
                 .price(i.getSubPrice())

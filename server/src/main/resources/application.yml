@@ -49,6 +49,16 @@ spring:
           min-idle: 0
           max-wait: 3000ms
 
+  # 定时任务线程池。Spring Boot 不配时默认只有 1 个线程,所有 @Scheduled 抢同一条:
+  # 凌晨 3 点的对账任务跑久了,订单超时关单会被完全卡住(超时单延迟关闭)。
+  # 3 个任务(延迟队列消费 / 扫表兜底 / 对账)各占一条,size=3 刚好互不阻塞;
+  # 再多也只是空转,定时任务都是固定间隔、不需要并发跑同一个任务。
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:3}
+      thread-name-prefix: kj-sched-
+
   mail:
     host: ${SMTP_HOST:smtp.qq.com}
     port: ${SMTP_PORT:465}

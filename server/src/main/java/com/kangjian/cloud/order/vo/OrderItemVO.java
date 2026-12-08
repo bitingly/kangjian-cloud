@@ -19,6 +19,9 @@ import java.math.BigDecimal;
 @Schema(description = "订单明细")
 public class OrderItemVO {
 
+    @Schema(description = "订单明细 id(约号时指明约的是哪一条明细)", example = "9008")
+    private Long orderItemId;
+
     @Schema(description = "套餐 id", example = "1")
     private Long packageId;
 

@@ -2,10 +2,12 @@ package com.kangjian.cloud.admin.handler;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.kangjian.cloud.admin.entity.DeptEntity;
+import com.kangjian.cloud.admin.mapper.AdminReferenceMapper;
 import com.kangjian.cloud.admin.mapper.DeptMapper;
 import com.kangjian.cloud.admin.support.AdminCrudHandler;
 import com.kangjian.cloud.admin.support.AdminLookupService;
 import com.kangjian.cloud.common.exception.BizException;
+import com.kangjian.cloud.product.schedule.service.ScheduleStockService;
 import com.kangjian.cloud.product.store.entity.StoreEntity;
 import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +40,10 @@ public class StoreAdminHandler extends AdminCrudHandler<StoreEntity> {
     private final StoreMapper storeMapper;
     private final DeptMapper deptMapper;
     private final AdminLookupService lookup;
+    /** 删除前的跨表引用校验 + 删除后的级联清理 */
+    private final AdminReferenceMapper referenceMapper;
+    /** 级联删号源后必须失效 Redis 余量 */
+    private final ScheduleStockService scheduleStockService;
 
     @Override
     public String domain() {
@@ -156,6 +162,57 @@ public class StoreAdminHandler extends AdminCrudHandler<StoreEntity> {
         }
         dept.setName(entity.getName());
         deptMapper.updateById(dept);
+    }
+
+    /**
+     * 删除前:被历史业务数据引用就拒绝。
+     *
+     * <p>门店是订单 / 预约 / 签到 / 排队的引用对象,删掉之后这些历史记录的 {@code store_id}
+     * 就指向空:订单详情显示不出门店、预约单查不到门店名、到店核验记录失去归属。
+     * 正确做法是「停业」(status = 0),历史数据照常可查。
+     *
+     * <p>号源 / 购物车 / 套餐关联是跟着门店走的配置,删除时级联清掉(见 {@link #afterDelete})。
+     */
+    @Override
+    protected void beforeDelete(StoreEntity entity) {
+        Long storeId = entity.getId();
+        long orders = referenceMapper.countOrdersByStore(storeId);
+        if (orders > 0) {
+            throw new BizException("该门店已有 " + orders + " 笔订单,不能删除;请改为「停用」");
+        }
+        long appointments = referenceMapper.countAppointmentsByStore(storeId);
+        if (appointments > 0) {
+            throw new BizException("该门店已有 " + appointments + " 张预约记录,不能删除;请改为「停用」");
+        }
+        long checkins = referenceMapper.countCheckinsByStore(storeId);
+        if (checkins > 0) {
+            throw new BizException("该门店已有 " + checkins + " 条到店签到记录,不能删除;请改为「停用」");
+        }
+        long queues = referenceMapper.countQueuesByStore(storeId);
+        if (queues > 0) {
+            throw new BizException("该门店已有 " + queues + " 条排队记录,不能删除;请改为「停用」");
+        }
+    }
+
+    /**
+     * 删除后:级联清掉只属于这个门店的配置数据。
+     *
+     * <p>号源先取 id 再删 —— Redis 余量要按 id 逐个失效,不失效的话用户还能按旧余量
+     * 约到一个已经不存在的门店的号。
+     *
+     * <p>自动建出来的同名 STORE 部门不删:部门树是权限与员工归属的基础数据,
+     * 一个门店被删不代表这个组织节点就该消失,而且部门可能被员工 / 角色引用着。
+     */
+    @Override
+    protected void afterDelete(StoreEntity entity) {
+        Long storeId = entity.getId();
+        List<Long> scheduleIds = referenceMapper.selectScheduleIdsByStore(storeId);
+        referenceMapper.deleteSchedulesByStore(storeId);
+        for (Long scheduleId : scheduleIds == null ? List.<Long>of() : scheduleIds) {
+            scheduleStockService.evictAfterCommit(scheduleId);
+        }
+        referenceMapper.deleteCartsByStore(storeId);
+        referenceMapper.deleteStorePackagesByStore(storeId);
     }
 
     @Override

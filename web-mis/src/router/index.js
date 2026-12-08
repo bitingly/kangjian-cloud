@@ -38,6 +38,9 @@ const routes = [
         meta: { title: '套餐编辑' } },
       { path: 'category', name: 'category', component: () => import('@/views/Category.vue'),
         meta: { title: '分类管理', menu: { group: '商品中心' } } },
+      // 检查组 / 检查项字典:专属组取消后,组与项只能在这里维护,套餐只读引用
+      { path: 'group', name: 'group', component: () => import('@/views/Group.vue'),
+        meta: { title: '检查组管理', menu: { group: '商品中心' } } },
       { path: 'store', name: 'store', component: () => import('@/views/Store.vue'),
         meta: { title: '门店管理', menu: { group: '商品中心' } } },
       { path: 'schedule', name: 'schedule', component: () => import('@/views/Schedule.vue'),

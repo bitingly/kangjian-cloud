@@ -7,7 +7,6 @@ import com.kangjian.cloud.exam.entity.ExamRecordEntity;
 import com.kangjian.cloud.exam.mapper.ExamRecordMapper;
 import com.kangjian.cloud.product.pkg.entity.PackageEntity;
 import com.kangjian.cloud.product.pkg.mapper.PackageMapper;
-import com.kangjian.cloud.product.pkg.vo.PackageItemDetailVo;
 import com.kangjian.cloud.product.store.entity.StoreEntity;
 import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import com.kangjian.cloud.report.dto.ReportAuditDTO;
@@ -43,9 +42,9 @@ import static org.mockito.Mockito.verify;
  *
  * <p>要钉住的四条业务规则:
  * <ol>
- *   <li>清单以套餐配置为准 —— 一项没填也要把该项列出来;</li>
+ *   <li><b>清单以报告自己的明细行为准</b> —— 套餐改组不影响已出的报告;</li>
  *   <li>异常标记由后端按参考范围算,前端只能提交结果值;</li>
- *   <li>只能写入本套餐内的项目(防越权塞项);</li>
+ *   <li>只能写入本报告清单里的行(防越权塞项);</li>
  *   <li>已审核的报告不能再改,成了报告就是留档凭证。</li>
  * </ol>
  */
@@ -66,7 +65,9 @@ class ReportFillServiceTest {
     @Test
     @DisplayName("录入清单:未填的项也要出现,已填的项带出结果")
     void fillListIncludesUnfilledItems() {
-        stubLoad(2, List.of(saved(1L, "白细胞计数", "5.6", ReportItemAnalyzer.NORMAL)));
+        stubLoad(1, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL),
+                row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", null, ReportItemAnalyzer.NORMAL)));
 
         ReportFillVO vo = service.fillList(1L);
 
@@ -87,46 +88,98 @@ class ReportFillServiceTest {
         assertThat(secondGroup.getFilledCount()).isZero();
     }
 
+    /**
+     * P0-1 的核心回归:清单来自报告自己的明细行,套餐怎么改都不影响。
+     * 旧实现实时查套餐,这里只要让套餐查询"返回完全不同的项"就能钉住。
+     */
+    @Test
+    @DisplayName("套餐改组不影响已出报告:清单只认报告自己的明细行")
+    void fillListIgnoresCurrentPackageConfig() {
+        // 报告里有 3 项(其中「白细胞计数」在套餐里已经不存在了)
+        stubLoad(1, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL),
+                row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", "58", ReportItemAnalyzer.HIGH),
+                row(103L, 3L, "尿常规", "尿蛋白", "阴性", "阴性", ReportItemAnalyzer.NORMAL)));
+
+        ReportFillVO vo = service.fillList(1L);
+
+        // 关键:仍然是报告自己的 3 项,套餐配置完全被忽略
+        assertThat(vo.getTotalCount()).isEqualTo(3);
+        assertThat(vo.getGroups()).hasSize(3);
+        assertThat(vo.getGroups().stream()
+                .flatMap(g -> g.getItems().stream())
+                .map(i -> i.getItemName()))
+                .containsExactly("白细胞计数", "谷丙转氨酶", "尿蛋白");
+        // 关键:根本不查套餐当前配置
+        verify(packageMapper, never()).selectItemDetailsByPackageId(any());
+    }
+
     /* ==================== 保存 ==================== */
 
     @Test
-    @DisplayName("保存:异常标记由后端算,不采信前端;全量覆盖(先删后插)")
-    void saveComputesAbnormalFlagAndOverwrites() {
-        // 第二次 load 会重新读库:模拟"写完之后库里就是这两条、状态已推进到待审核"
-        stubLoad(2, List.of(), 1, 2, List.of(
-                saved(1L, "白细胞计数", "5.6", ReportItemAnalyzer.NORMAL),
-                saved(2L, "谷丙转氨酶", "58", ReportItemAnalyzer.HIGH)));
+    @DisplayName("保存:异常标记由后端按快照参考范围算,不采信前端")
+    void saveComputesAbnormalFlag() {
+        stubLoad(1, List.of(
+                        row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL),
+                        row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", null, ReportItemAnalyzer.NORMAL)),
+                2, List.of(
+                        row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL),
+                        row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", "58", ReportItemAnalyzer.HIGH)));
 
         ReportFillVO vo = service.save(1L, dto(
-                result(1L, "5.6"),          // 正常
-                result(2L, "58")));         // 参考 7-40 → 偏高
+                result(101L, "5.6"),          // 正常
+                result(102L, "58")));         // 参考 7-40 → 偏高
 
+        // 按行更新,不是删了重插
         ArgumentCaptor<ReportItemEntity> captor = ArgumentCaptor.forClass(ReportItemEntity.class);
-        verify(reportItemMapper, times(2)).insert(captor.capture());
+        verify(reportItemMapper, times(2)).updateById(captor.capture());
 
         List<ReportItemEntity> rows = captor.getAllValues();
+        assertThat(rows.get(0).getId()).isEqualTo(101L);
         assertThat(rows.get(0).getResultValue()).isEqualTo("5.6");
         assertThat(rows.get(0).getAbnormalFlag()).isEqualTo(ReportItemAnalyzer.NORMAL);
+        assertThat(rows.get(1).getId()).isEqualTo(102L);
         assertThat(rows.get(1).getResultValue()).isEqualTo("58");
         assertThat(rows.get(1).getAbnormalFlag()).isEqualTo(ReportItemAnalyzer.HIGH);
-        // 参考范围是快照:从套餐项取,不是前端传的
-        assertThat(rows.get(1).getRefRange()).isEqualTo("7-40");
 
-        // 全量覆盖:先清空这份报告的明细
-        verify(reportItemMapper).delete(any());
+        // 绝不能删明细行:删了没填的项,清单就少了几项
+        verify(reportItemMapper, never()).delete(any());
+        verify(reportItemMapper, never()).insert(any(ReportItemEntity.class));
 
         // 两项都填满 → 待审核
         assertThat(vo.getExamStatus()).isEqualTo(2);
     }
 
     @Test
+    @DisplayName("保存:没提交的项保持原样,清单不会被删短")
+    void saveKeepsUnsubmittedRows() {
+        stubLoad(1, List.of(
+                        row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL),
+                        row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", null, ReportItemAnalyzer.NORMAL)),
+                1, List.of(
+                        row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL),
+                        row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", null, ReportItemAnalyzer.NORMAL)));
+
+        // 只提交第一项
+        ReportFillVO vo = service.save(1L, dto(result(101L, "5.6")));
+
+        // 只更新了一行,第二行原样保留
+        verify(reportItemMapper, times(1)).updateById(any(ReportItemEntity.class));
+        // 清单仍然是 2 项
+        assertThat(vo.getTotalCount()).isEqualTo(2);
+        // 只填了 1 项 → 录入中
+        assertThat(vo.getExamStatus()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("并发覆盖:乐观锁版本过期 → 拒绝写入,提示刷新而不是静默覆盖")
     void saveRejectsConcurrentOverwrite() {
-        stubLoad(2, List.of(), 1, 1, List.of());
+        stubLoad(1, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL)));
         // 模拟"另一位医生已经先提交了":乐观锁条件 WHERE version=0 匹配不到行
         given(examRecordMapper.updateById(any(ExamRecordEntity.class))).willReturn(0);
 
-        assertThatThrownBy(() -> service.save(1L, dto(result(1L, "5.6"))))
+        assertThatThrownBy(() -> service.save(1L, dto(result(101L, "5.6"))))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("已被他人修改");
 
@@ -137,45 +190,39 @@ class ReportFillServiceTest {
     }
 
     @Test
-    @DisplayName("部分填写:状态为录入中,不是待审核")
-    void partialFillStaysFilling() {
-        stubLoad(3, List.of(), 1, 1,
-                List.of(saved(1L, "白细胞计数", "5.6", ReportItemAnalyzer.NORMAL)));
-
-        ReportFillVO vo = service.save(1L, dto(result(1L, "5.6")));
-
-        assertThat(vo.getExamStatus()).isEqualTo(1);
-    }
-
-    @Test
     @DisplayName("一条都不填:状态回到未开始")
     void nothingFilledResetsToNotStarted() {
-        stubLoad(2, List.of(), 1, 0,
-                List.of(saved(1L, "白细胞计数", "", ReportItemAnalyzer.NORMAL)));
+        stubLoad(1, List.of(
+                        row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL)),
+                0, List.of(
+                        row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL)));
 
-        ReportFillVO vo = service.save(1L, dto(result(1L, "")));
+        ReportFillVO vo = service.save(1L, dto(result(101L, "")));
 
         assertThat(vo.getExamStatus()).isZero();
     }
 
     @Test
-    @DisplayName("提交不属于本套餐的检查项:拒绝,防止报告里凭空多出一项")
-    void rejectsForeignItem() {
-        stubLoad(2, List.of());
+    @DisplayName("提交不属于本报告的行:拒绝,防止报告里凭空多出一项")
+    void rejectsForeignRow() {
+        stubLoad(1, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL)));
 
         assertThatThrownBy(() -> service.save(1L, dto(result(999L, "5.6"))))
                 .isInstanceOf(BizException.class)
-                .hasMessageContaining("不属于该套餐");
+                .hasMessageContaining("不属于该报告");
 
+        verify(reportItemMapper, never()).updateById(any(ReportItemEntity.class));
         verify(reportItemMapper, never()).insert(any(ReportItemEntity.class));
     }
 
     @Test
-    @DisplayName("同一项重复提交:拒绝,而不是靠唯一索引在库里报错")
-    void rejectsDuplicateItem() {
-        stubLoad(2, List.of());
+    @DisplayName("同一行重复提交:拒绝")
+    void rejectsDuplicateRow() {
+        stubLoad(1, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL)));
 
-        assertThatThrownBy(() -> service.save(1L, dto(result(1L, "5.6"), result(1L, "6.0"))))
+        assertThatThrownBy(() -> service.save(1L, dto(result(101L, "5.6"), result(101L, "6.0"))))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("重复提交");
     }
@@ -183,13 +230,24 @@ class ReportFillServiceTest {
     @Test
     @DisplayName("已审核的报告不能再改")
     void rejectsSaveWhenAudited() {
-        stubLoad(2, List.of(), 3);
+        stubLoad(3, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL)));
 
-        assertThatThrownBy(() -> service.save(1L, dto(result(1L, "5.6"))))
+        assertThatThrownBy(() -> service.save(1L, dto(result(101L, "5.6"))))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("已审核");
 
-        verify(reportItemMapper, never()).insert(any(ReportItemEntity.class));
+        verify(reportItemMapper, never()).updateById(any(ReportItemEntity.class));
+    }
+
+    @Test
+    @DisplayName("报告没有清单:拒绝录入(而不是生成一份空报告)")
+    void rejectsWhenNoItems() {
+        stubLoad(1, List.of());
+
+        assertThatThrownBy(() -> service.save(1L, dto(result(101L, "5.6"))))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("没有检查项目清单");
     }
 
     /* ==================== 审核 ==================== */
@@ -198,8 +256,8 @@ class ReportFillServiceTest {
     @DisplayName("审核:写结论与医生,体检记录置为已审核,统计异常项")
     void auditWritesConclusionAndLocks() {
         stubLoad(2, List.of(
-                saved(1L, "白细胞计数", "5.6", ReportItemAnalyzer.NORMAL),
-                saved(2L, "谷丙转氨酶", "58", ReportItemAnalyzer.HIGH)), 2);
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL),
+                row(102L, 2L, "肝功能", "谷丙转氨酶", "7-40", "58", ReportItemAnalyzer.HIGH)));
 
         ReportAuditDTO dto = new ReportAuditDTO();
         dto.setConclusion("1 项异常,建议复查肝功能");
@@ -223,7 +281,8 @@ class ReportFillServiceTest {
     @Test
     @DisplayName("一项结果都没有时不允许审核出报告")
     void auditRequiresAtLeastOneResult() {
-        stubLoad(2, List.of(), 2);
+        stubLoad(2, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", null, ReportItemAnalyzer.NORMAL)));
 
         ReportAuditDTO dto = new ReportAuditDTO();
         dto.setConclusion("未见异常");
@@ -238,7 +297,8 @@ class ReportFillServiceTest {
     @Test
     @DisplayName("重复审核被拒绝")
     void auditTwiceRejected() {
-        stubLoad(2, List.of(saved(1L, "白细胞计数", "5.6", ReportItemAnalyzer.NORMAL)), 3);
+        stubLoad(3, List.of(
+                row(101L, 1L, "血常规", "白细胞计数", "4.0-10.0", "5.6", ReportItemAnalyzer.NORMAL)));
 
         assertThatThrownBy(() -> service.audit(1L, new ReportAuditDTO(), 99L))
                 .isInstanceOf(BizException.class)
@@ -247,13 +307,8 @@ class ReportFillServiceTest {
 
     /* ==================== 数据 ==================== */
 
-    /** 套餐两项:血常规/白细胞(4.0-10.0)、肝功能/谷丙转氨酶(7-40) */
-    private void stubLoad(int totalItems, List<ReportItemEntity> existing) {
-        stubLoad(totalItems, existing, 1);
-    }
-
-    private void stubLoad(int totalItems, List<ReportItemEntity> existing, int examStatus) {
-        stubLoad(totalItems, existing, examStatus, examStatus, existing);
+    private void stubLoad(int examStatus, List<ReportItemEntity> existing) {
+        stubLoad(examStatus, existing, examStatus, existing);
     }
 
     /**
@@ -261,9 +316,8 @@ class ReportFillServiceTest {
      * @param examStatusAfter  保存后再读库时的状态(save 返回前会重新 load 一次)
      * @param existingAfter    保存后再读库时的明细
      */
-    private void stubLoad(int totalItems, List<ReportItemEntity> existing, int examStatus,
-                          int examStatusAfter, List<ReportItemEntity> existingAfter) {
-        ReportEntity report = new ReportEntity();
+    private void stubLoad(int examStatus, List<ReportItemEntity> existing,
+                          int examStatusAfter, List<ReportItemEntity> existingAfter) {        ReportEntity report = new ReportEntity();
         report.setId(1L);
         report.setReportNo("RPT20261207001");
         report.setAppointmentId(10L);
@@ -295,44 +349,29 @@ class ReportFillServiceTest {
         //   严格模式下会被判成多余打桩。并发冲突的用例会在本方法之后再覆盖成 0。
         lenient().when(examRecordMapper.updateById(any(ExamRecordEntity.class))).thenReturn(1);
 
-        PackageItemDetailVo a = new PackageItemDetailVo();
-        a.setItemId(1L);
-        a.setGroupId(100L);
-        a.setGroupName("血常规");
-        a.setItemName("白细胞计数");
-        a.setUnit("×10⁹/L");
-        a.setRefRange("4.0-10.0");
-        a.setResultType(1);
-
-        PackageItemDetailVo b = new PackageItemDetailVo();
-        b.setItemId(2L);
-        b.setGroupId(200L);
-        b.setGroupName("肝功能");
-        b.setItemName("谷丙转氨酶");
-        b.setUnit("U/L");
-        b.setRefRange("7-40");
-        b.setResultType(1);
-
-        given(packageMapper.selectItemDetailsByPackageId(5L))
-                .willReturn(totalItems >= 3 ? List.of(a, b, a) : List.of(a, b));
-
         given(reportItemMapper.selectList(any())).willReturn(existing, existingAfter);
 
         PackageEntity pkg = new PackageEntity();
         pkg.setId(5L);
         pkg.setName("入职体检套餐");
-        given(packageMapper.selectById(5L)).willReturn(pkg);
+        lenient().when(packageMapper.selectById(5L)).thenReturn(pkg);
 
         StoreEntity store = new StoreEntity();
         store.setId(7L);
         store.setName("康检云体检中心");
-        given(storeMapper.selectById(7L)).willReturn(store);
+        lenient().when(storeMapper.selectById(7L)).thenReturn(store);
     }
 
-    private static ReportItemEntity saved(Long itemId, String name, String value, int flag) {
+    /** 一行已固化的报告明细 */
+    private static ReportItemEntity row(Long rowId, Long itemId, String groupName, String itemName,
+                                        String refRange, String value, int flag) {
         ReportItemEntity e = new ReportItemEntity();
+        e.setId(rowId);
         e.setItemId(itemId);
-        e.setItemName(name);
+        e.setGroupName(groupName);
+        e.setItemName(itemName);
+        e.setRefRange(refRange);
+        e.setResultType(1);
         e.setResultValue(value);
         e.setAbnormalFlag(flag);
         return e;
@@ -344,9 +383,9 @@ class ReportFillServiceTest {
         return dto;
     }
 
-    private static ReportFillDTO.ItemResult result(Long itemId, String value) {
+    private static ReportFillDTO.ItemResult result(Long rowId, String value) {
         ReportFillDTO.ItemResult r = new ReportFillDTO.ItemResult();
-        r.setItemId(itemId);
+        r.setRowId(rowId);
         r.setResultValue(value);
         return r;
     }

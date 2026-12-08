@@ -21,6 +21,7 @@ import com.kangjian.cloud.product.store.mapper.StoreMapper;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,7 +30,10 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 /**
  * 约号(体检预约,实名制)。
@@ -38,8 +42,16 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>要实名是因为体检中心到店要用身份证核验"来的人就是预约的人",只凭签到码谁都能拿别人的码去。
  *
- * <p>并发与一致性上有四道关:只有已支付订单能约、订单 1→2 用条件更新抢占(一单只能被一个请求约走)、
- * 号源条件更新防超卖、同一体检人同一天同一门店不能重复预约。身份证只存脱敏值。
+ * <p><b>约号的粒度是【订单明细】,不是订单。</b>一条明细 = 一个套餐 = 一个人次,
+ * 一单买多个套餐(购物车允许)时每条明细都要各自约一次。
+ * 旧实现只取明细第一条并用「订单 1→2 的条件更新」防并发,粒度是订单 ——
+ * 结果一单多套餐时第二条明细永远约不上号,钱却已经付了。
+ *
+ * <p>并发与一致性上有四道关:只有已支付订单能约、明细级幂等(同一条明细已有有效预约就直接返回)、
+ * 号源条件更新防超卖、同一体检人同一天同一门店不能重复预约。
+ * 「一条明细最多一张有效预约」最终由 {@code uk_appt_active_order_item}(V31 的生成列唯一索引)
+ * 在数据库层保证 —— 取消后生成列变 NULL,所以取消后仍可重新预约。
+ * 身份证只存脱敏值。
  */
 @Slf4j
 @Service
@@ -72,43 +84,27 @@ public class AppointmentCreateService {
             throw new BizException("订单不存在");
         }
 
-        // ② 幂等:这单已经约过就返回那张预约单。只算"还有效"的预约,已取消的不算,
-        //    否则用户取消后想重新预约,会被幂等逻辑直接返回那张已取消的单
-        AppointmentEntity exist = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
-                .eq(AppointmentEntity::getOrderId, order.getId())
-                .in(AppointmentEntity::getStatus, AppointmentDuplicateChecker.ACTIVE_STATUS)
-                .last("limit 1"));
-        if (exist != null) {
-            log.info("[预约] 幂等命中 orderNo={} apptNo={}", order.getOrderNo(), exist.getApptNo());
-            return toVO(exist, order);
-        }
-
-        // ③ 状态机
-        if (!Integer.valueOf(1).equals(order.getStatus())) {
+        // ② 状态机:已支付(1)或已预约(2)都可以约。
+        //    2 也放行是【一单多套餐】的必然要求:第一条明细约成功后订单就是 2,
+        //    第二条明细还要接着约。旧实现只认 1,所以一单多套餐时第二条永远约不上。
+        //    能不能约最终由「该明细有没有有效预约」决定(下面 ④),不由订单状态决定。
+        if (!Integer.valueOf(1).equals(order.getStatus()) && !Integer.valueOf(2).equals(order.getStatus())) {
             throw new BizException("只有已支付的订单可以预约体检");
         }
 
-        // ④ 抢占订单:1 已支付待约号 → 2 已预约待体检(CAS)
-        //
-        // 必须要有这一步:上面 ② 是"先查后插",V9 又删掉了 uk_appt_order_item,
-        // 同一单的两个并发请求会同时查不到预约,各自扣一个号、各插一条预约单 —— 数据库里没别的能阻止它。
-        // 条件更新把"这一单只能被一个请求约走"变成原子事实,谁改成功谁才有资格扣号源。
-        // 放在扣号源之前,输的一方就不用先占号再回滚;后续任一步失败都连这次 UPDATE 一起回滚。
-        OrderEntity claim = new OrderEntity();
-        claim.setStatus(2);
-        int won = orderMapper.update(claim, new LambdaUpdateWrapper<OrderEntity>()
-                .eq(OrderEntity::getId, order.getId())
-                .eq(OrderEntity::getStatus, 1));
-        if (won == 0) {
-            // 抢输了:对面已经约走,把它写下的预约单返回去,用户连点两下只会看到一个结果
-            AppointmentEntity winner = findActiveByOrderIdForUpdate(order.getId());
-            if (winner != null) {
-                log.info("[预约] 并发抢占失败,返回已生成的预约 orderNo={} apptNo={}",
-                        order.getOrderNo(), winner.getApptNo());
-                return toVO(winner, order);
-            }
-            // 不是并发,是订单状态被别的链路改掉了(退款/超时关单)
-            throw new BizException("订单状态已变化,请刷新页面后重试");
+        // ③ 定位要约的那条明细
+        OrderItemEntity item = resolveItem(order, dto.getOrderItemId());
+
+        // ④ 幂等:这条明细已经有有效预约就直接返回那张。
+        //    粒度是【明细】而不是订单 —— 订单 9008 的明细 A 约过了,明细 B 仍然要能约。
+        //    只算"还有效"的预约,已取消的不算(否则取消后想重新预约会被幂等直接返回已取消的单)。
+        AppointmentEntity exist = appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
+                .eq(AppointmentEntity::getOrderItemId, item.getId())
+                .in(AppointmentEntity::getStatus, AppointmentDuplicateChecker.ACTIVE_STATUS)
+                .last("limit 1"));
+        if (exist != null) {
+            log.info("[预约] 幂等命中 orderItemId={} apptNo={}", item.getId(), exist.getApptNo());
+            return toVO(exist, order);
         }
 
         // ⑤ 体检人(姓名 + 身份证 + 手机号),用于门店核验与防重复预约
@@ -116,17 +112,7 @@ public class AppointmentCreateService {
         String phone = dto.getPhone().trim();
         String idCardMask = maskIdCard(dto.getIdCard());
 
-        // ⑥ 取订单明细第一条(一单一套餐一人)
-        List<OrderItemEntity> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItemEntity>()
-                .eq(OrderItemEntity::getOrderId, order.getId())
-                .orderByAsc(OrderItemEntity::getId)
-                .last("limit 1"));
-        if (items.isEmpty()) {
-            throw new BizException("订单没有体检项目");
-        }
-        OrderItemEntity item = items.get(0);
-
-        // ⑦ 解析日期 + 找号源
+        // ⑥ 解析日期
         LocalDate examDate;
         try {
             examDate = LocalDate.parse(dto.getDate().trim());
@@ -134,7 +120,7 @@ public class AppointmentCreateService {
             throw new BizException("体检日期格式不正确");
         }
 
-        // ⑧ 同一体检人同一天同门店不能重复预约(实名制的业务规则,和改约共用)
+        // ⑦ 同一体检人同一天同门店不能重复预约(实名制的业务规则,和改约共用)
         duplicateChecker.assertNoDuplicate(order.getStoreId(), examDate, memberName, phone, null);
 
         ScheduleEntity schedule = scheduleMapper.selectOne(new LambdaQueryWrapper<ScheduleEntity>()
@@ -148,11 +134,11 @@ public class AppointmentCreateService {
             throw new BizException("该日期时段不可预约,请换一个");
         }
 
-        // ⑨ 扣号源:先 Redis 原子预扣挡住并发,再由 MySQL 条件更新做最终裁决;
+        // ⑧ 扣号源:先 Redis 原子预扣挡住并发,再由 MySQL 条件更新做最终裁决;
         //    Redis 不可用时本方法内部自动降级为纯库扣减,接口行为不变
         scheduleStockService.deduct(schedule.getId(), 1);
 
-        // ⑩ 生成预约单(实名信息:姓名全文 + 身份证脱敏 + 手机号)
+        // ⑨ 生成预约单(实名信息:姓名全文 + 身份证脱敏 + 手机号)
         AppointmentEntity appt = new AppointmentEntity();
         appt.setApptNo(nextApptNo());
         appt.setOrderId(order.getId());
@@ -167,24 +153,87 @@ public class AppointmentCreateService {
         appt.setExamDate(examDate);
         appt.setTimeSlot(dto.getTimeSlot());
         appt.setStatus(0);
-        appointmentMapper.insert(appt);
+        try {
+            appointmentMapper.insert(appt);
+        } catch (DuplicateKeyException e) {
+            // 并发:两个请求同时约同一条明细,都通过了 ④ 的"查不到"(先查后插),
+            // 靠 uk_appt_active_order_item(生成列唯一索引)拦下后到的那一个。
+            // 回查必须【加锁读】:MySQL 默认 REPEATABLE READ,本事务开头的读已建立一致性快照,
+            // 并发事务后提交的那行对普通 SELECT 不可见,回查会返回 null 而误报"请稍后重试"。
+            AppointmentEntity winner = findActiveByOrderItemIdForUpdate(item.getId());
+            if (winner != null) {
+                log.info("[预约] 并发幂等命中 orderItemId={} apptNo={}", item.getId(), winner.getApptNo());
+                return toVO(winner, order);
+            }
+            log.warn("[预约] 唯一索引冲突但回查不到同明细预约 orderItemId={} cause={}",
+                    item.getId(), e.getMessage());
+            throw new BizException("预约冲突,请稍后重试");
+        }
 
-        // 订单 1→2 已经在第 ④ 步用 CAS 做过了,这里不要再回写 ——
-        //   再来一次 updateById(status=2) 是无条件的,会把"并发的另一次取消/退款"覆盖掉
-        log.info("[预约] 成功 apptNo={} orderNo={} member={} date={} slot={}",
-                appt.getApptNo(), order.getOrderNo(), appt.getMemberName(), examDate, dto.getTimeSlot());
+        // ⑩ 订单状态 1→2,用条件更新而不是无条件回写:
+        //    无条件 updateById(status=2) 会把"并发的另一次取消/退款"覆盖掉。
+        //    已经约过第一条明细的订单本来就是 2,这条 UPDATE 影响 0 行,不影响正确性。
+        OrderEntity claim = new OrderEntity();
+        claim.setStatus(2);
+        orderMapper.update(claim, new LambdaUpdateWrapper<OrderEntity>()
+                .eq(OrderEntity::getId, order.getId())
+                .eq(OrderEntity::getStatus, 1));
+
+        log.info("[预约] 成功 apptNo={} orderNo={} orderItemId={} member={} date={} slot={}",
+                appt.getApptNo(), order.getOrderNo(), item.getId(), memberName, examDate, dto.getTimeSlot());
         return toVO(appt, order);
     }
 
     /**
-     * 查这张订单"还有效"的预约(0 待体检 / 1 已完成 / 3 已改约),加锁读。
+     * 定位这次要约的订单明细。
      *
-     * <p>只有并发抢占失败的分支用得上,且必须加锁:本事务的读视图在方法开头读订单时就固定了
+     * <p>传了 orderItemId 就用它(必须属于本订单,否则等于越权约别人的明细);
+     * 没传就自动挑「该订单下还没有有效预约的第一条明细」——
+     * 单套餐订单因此完全不用改前端,多套餐订单也能逐条约完。
+     */
+    private OrderItemEntity resolveItem(OrderEntity order, Long orderItemId) {
+        List<OrderItemEntity> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItemEntity>()
+                .eq(OrderItemEntity::getOrderId, order.getId())
+                .orderByAsc(OrderItemEntity::getId));
+        if (items.isEmpty()) {
+            throw new BizException("订单没有体检项目");
+        }
+
+        if (orderItemId != null) {
+            return items.stream()
+                    .filter(i -> orderItemId.equals(i.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new BizException("订单明细不存在或不属于该订单"));
+        }
+
+        // 没指定 → 取第一条还没有有效预约的明细
+        Set<Long> booked = activeOrderItemIds(order.getId());
+        return items.stream()
+                .filter(i -> !booked.contains(i.getId()))
+                .findFirst()
+                .orElseThrow(() -> new BizException("该订单的所有体检项目都已预约,无需重复预约"));
+    }
+
+    /** 该订单下已经有有效预约的明细 id 集合 */
+    private Set<Long> activeOrderItemIds(Long orderId) {
+        return appointmentMapper.selectList(new LambdaQueryWrapper<AppointmentEntity>()
+                        .eq(AppointmentEntity::getOrderId, orderId)
+                        .in(AppointmentEntity::getStatus, AppointmentDuplicateChecker.ACTIVE_STATUS))
+                .stream()
+                .map(AppointmentEntity::getOrderItemId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * 查这条明细"还有效"的预约(0 待体检 / 1 已完成 / 3 已改约),加锁读。
+     *
+     * <p>只有并发插入撞唯一索引的分支用得上,且必须加锁:本事务的读视图在方法开头读订单时就固定了
      * (REPEATABLE READ),抢赢的一方是之后才提交的,普通 SELECT 用旧快照看不到它插入的预约单。
      */
-    private AppointmentEntity findActiveByOrderIdForUpdate(Long orderId) {
+    private AppointmentEntity findActiveByOrderItemIdForUpdate(Long orderItemId) {
         return appointmentMapper.selectOne(new LambdaQueryWrapper<AppointmentEntity>()
-                .eq(AppointmentEntity::getOrderId, orderId)
+                .eq(AppointmentEntity::getOrderItemId, orderItemId)
                 .in(AppointmentEntity::getStatus, AppointmentDuplicateChecker.ACTIVE_STATUS)
                 .last("limit 1 for update"));
     }

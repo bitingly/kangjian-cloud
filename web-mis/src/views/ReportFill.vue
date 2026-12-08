@@ -44,7 +44,7 @@
     </div>
 
     <!-- 每个检查组一张卡片:医生按科室推进,一眼能看出还有哪组没做 -->
-    <div v-for="g in form.groups" :key="g.groupId" class="kj-card group-card">
+    <div v-for="g in form.groups" :key="g.groupName" class="kj-card group-card">
       <div class="group-head">
         <span class="group-name">{{ g.groupName }}</span>
         <span class="kj-muted">{{ g.filledCount }} / {{ g.itemCount }}</span>
@@ -182,15 +182,16 @@ async function load() {
 }
 
 /**
- * 提交全部项(包括没填的)。后端会跳过"结果与建议都空"的项,
- * 所以不用在前端算哪些改了 —— 全量提交语义最简单,也不会漏。
+ * 提交全部项(包括没填的)。
+ * 定位键用 rowId(报告明细行主键)而不是 itemId —— 历史报告的 item_id 为空,
+ * 按 itemId 提交会让这些报告一项都保存不上。
  */
 function buildItems() {
   const items = []
   for (const g of form.value.groups || []) {
     for (const i of g.items) {
       items.push({
-        itemId: i.itemId,
+        rowId: i.rowId,
         resultValue: i.resultValue || null,
         doctorAdvice: i.doctorAdvice || null,
       })

@@ -100,11 +100,15 @@ public class AuthService {
             throw new BizException("账号或密码错误");
         }
 
-        loginAttemptService.onSuccess(account);
-
+        // 状态检查必须在 onSuccess 之前:onSuccess 会清空失败计数,
+        // 放在前面的话,被禁用的账号只要密码猜对一次就把计数清零 —— 攻击者可以拿禁用账号
+        // 无限次试密码而永远不触发锁定,锁定机制对这类账号完全失效。
+        // 放在密码校验之后则是必须的:不能让"账号是否被禁用"变成探测账号是否存在的旁路。
         if (c.getStatus() != null && c.getStatus() == 0) {
             throw new BizException("账号已被禁用");
         }
+
+        loginAttemptService.onSuccess(account);
 
         c.setLastLoginTime(LocalDateTime.now());
         customerMapper.updateById(c);
@@ -124,11 +128,14 @@ public class AuthService {
             loginAttemptService.onFail("admin:" + username);
             throw new BizException("用户名或密码错误");
         }
-        loginAttemptService.onSuccess("admin:" + username);
 
+        // 状态检查必须在 onSuccess 之前,理由同 passwordLogin:
+        // 否则停用账号每猜对一次密码就清空失败计数,锁定机制对它失效。
         if (u.getStatus() != null && u.getStatus() == 0) {
             throw new BizException("账号已停用");
         }
+
+        loginAttemptService.onSuccess("admin:" + username);
 
         u.setLastLoginTime(LocalDateTime.now());
         sysUserMapper.updateById(u);

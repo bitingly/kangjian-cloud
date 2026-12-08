@@ -49,11 +49,13 @@ public class PermissionInterceptor implements HandlerInterceptor {
     /**
      * 已登记权限点的域。
      * 与 V21__seed_rbac_permissions.sql 里 sys_menu.perms 的域名一一对应,改这里要同步改种子。
+     * 新增的 group / item 对应 V30__seed_dict_permissions.sql。
      */
     private static final Set<String> DOMAINS = Set.of(
             "dashboard", "stats", "queue", "checkin",
             "report", "appointment", "package", "category", "store", "schedule",
-            "coupon", "activity", "rule", "customer", "user", "oper-log");
+            "coupon", "activity", "rule", "customer", "user", "oper-log",
+            "group", "item");
 
     private final PermissionService permissionService;
 

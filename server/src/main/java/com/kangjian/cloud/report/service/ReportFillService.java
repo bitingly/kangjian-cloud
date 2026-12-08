@@ -95,7 +95,11 @@ public class ReportFillService {
     /* ==================== 写入:保存录入 ==================== */
 
     /**
-     * 全量保存录入结果。
+     * 保存录入结果。
+     *
+     * <p>按【已固化的明细行】逐行更新,不再删了重插。
+     * 删了重插会把没填的项也一起删掉,下次打开页面清单就少了几项 ——
+     * 清单必须始终等于报告生成时固化下来的那一批。
      *
      * @return 保存后的清单(前端直接用它刷新,不用再发一次查询)
      */
@@ -105,44 +109,37 @@ public class ReportFillService {
         if (ctx.exam != null && Integer.valueOf(EXAM_AUDITED).equals(ctx.exam.getStatus())) {
             throw new BizException("报告已审核,不能再修改;如确需更正,请重新生成一份报告");
         }
-        if (ctx.items.isEmpty()) {
-            throw new BizException("该套餐未配置检查项目,无法录入");
+        if (ctx.existing.isEmpty()) {
+            throw new BizException("该报告没有检查项目清单,无法录入");
         }
 
-        // 只有本套餐内的项目可以写入:否则前端塞一个别的套餐的 itemId 进来,
-        // 报告里就会凭空多出一项(导出时还带着别人的参考范围)
-        Map<Long, PackageItemDetailVo> allowed = ctx.items.stream()
-                .collect(Collectors.toMap(PackageItemDetailVo::getItemId, Function.identity(), (a, b) -> a));
+        // 只能写本报告清单里的行:rowId 天然限定在本报告内,
+        // 前端伪造不出别的报告的行 —— 也不会凭空多出一项(导出时还带着别人的参考范围)。
+        Map<Long, ReportItemEntity> byRowId = ctx.existing.stream()
+                .filter(r -> r.getId() != null)
+                .collect(Collectors.toMap(ReportItemEntity::getId, Function.identity(), (a, b) -> a));
 
-        List<ReportItemEntity> rows = new ArrayList<>();
         Set<Long> seen = new LinkedHashSet<>();
         int abnormal = 0;
         int filled = 0;
-        int sort = 0;
 
         List<ReportFillDTO.ItemResult> submitted = dto.getItems() == null ? List.of() : dto.getItems();
         for (ReportFillDTO.ItemResult result : submitted) {
-            if (result == null || result.getItemId() == null) {
+            if (result == null || result.getRowId() == null) {
                 continue;
             }
-            PackageItemDetailVo meta = allowed.get(result.getItemId());
-            if (meta == null) {
-                throw new BizException("检查项不属于该套餐: " + result.getItemId());
+            ReportItemEntity row = byRowId.get(result.getRowId());
+            if (row == null) {
+                throw new BizException("检查项不属于该报告: " + result.getRowId());
             }
-            if (!seen.add(result.getItemId())) {
-                throw new BizException("同一检查项重复提交: " + meta.getItemName());
+            if (!seen.add(row.getId())) {
+                throw new BizException("同一检查项重复提交: " + row.getItemName());
             }
 
             String value = trimTo(result.getResultValue(), MAX_RESULT);
             String advice = trimTo(result.getDoctorAdvice(), MAX_ADVICE);
-            // 结果和建议都空 → 这一项还没做,不落库。
-            // 好处:app_report_item 里只有真实结果,导出报告不会出现一屏空行;
-            //   下次打开页面时未填项由"套餐清单"补出来,信息不会丢。
-            if (!StringUtils.hasText(value) && !StringUtils.hasText(advice)) {
-                continue;
-            }
-
-            int flag = ReportItemAnalyzer.judge(value, meta.getRefRange(), meta.getResultType());
+            // 异常标记由后端按【快照的参考范围】算,前端传了也不认
+            int flag = ReportItemAnalyzer.judge(value, row.getRefRange(), row.getResultType());
             if (StringUtils.hasText(value)) {
                 filled++;
             }
@@ -150,40 +147,21 @@ public class ReportFillService {
                 abnormal++;
             }
 
-            ReportItemEntity row = new ReportItemEntity();
-            row.setReportId(reportId);
-            row.setItemId(meta.getItemId());
-            row.setGroupName(meta.getGroupName());
-            row.setItemName(meta.getItemName());
-            row.setUnit(meta.getUnit());
-            row.setRefRange(meta.getRefRange());
-            row.setResultType(meta.getResultType());
-            row.setResultValue(value);
-            row.setAbnormalFlag(flag);
-            row.setDoctorAdvice(advice);
-            row.setSort(sort++);
-            rows.add(row);
-        }
-
-        // 全量覆盖:先删后插。
-        // 这里没有加锁,并发安全靠的是【后面 updateExam 的乐观锁】:
-        //   两个请求都走到这里时,后提交的那个会因为 version 过期而整单回滚。
-        // 不要把 uk_report_item(report_id, item_id) 当成并发保护——
-        //   它只在"表里原本没有行"(两边都 INSERT 同一个 item_id)时才会报错;
-        //   已有数据再录时,后到的是先 DELETE 掉前一位刚插的行再插自己的,唯一键根本管不着。 
-        reportItemMapper.delete(new LambdaQueryWrapper<ReportItemEntity>()
-                .eq(ReportItemEntity::getReportId, reportId));
-        for (ReportItemEntity row : rows) {
-            reportItemMapper.insert(row);
+            ReportItemEntity update = new ReportItemEntity();
+            update.setId(row.getId());
+            update.setResultValue(value);
+            update.setDoctorAdvice(advice);
+            update.setAbnormalFlag(flag);
+            reportItemMapper.updateById(update);
         }
 
         // 录入进度:一项没填=未开始,填满=待审核,其余=录入中
         int status = filled == 0 ? EXAM_NOT_STARTED
-                : (filled >= ctx.items.size() ? EXAM_PENDING_AUDIT : EXAM_FILLING);
+                : (filled >= ctx.existing.size() ? EXAM_PENDING_AUDIT : EXAM_FILLING);
         updateExam(ctx, status, abnormal, false, null);
 
-        log.info("[报告录入] 保存 reportNo={} 项数={} 已填={} 异常={} 状态={}",
-                ctx.report.getReportNo(), rows.size(), filled, abnormal, status);
+        log.info("[报告录入] 保存 reportNo={} 清单项数={} 本次提交={} 已填={} 异常={} 状态={}",
+                ctx.report.getReportNo(), ctx.existing.size(), submitted.size(), filled, abnormal, status);
 
         return build(load(reportId));
     }
@@ -226,7 +204,7 @@ public class ReportFillService {
         updateExam(ctx, EXAM_AUDITED, abnormal, true, operId);
 
         log.info("[报告审核] reportNo={} 已填={}/{} 异常={} 审核人={}",
-                ctx.report.getReportNo(), filled.size(), ctx.items.size(), abnormal, operId);
+                ctx.report.getReportNo(), filled.size(), ctx.existing.size(), abnormal, operId);
 
         return build(load(reportId));
     }
@@ -235,8 +213,7 @@ public class ReportFillService {
 
     /** 一次读取里用到的全部上下文,避免每个方法重复查同一批表 */
     private record Context(ReportEntity report, AppointmentEntity appointment,
-                           ExamRecordEntity exam, List<PackageItemDetailVo> items,
-                           List<ReportItemEntity> existing,
+                           ExamRecordEntity exam, List<ReportItemEntity> existing,
                            String packageName, String storeName) {
     }
 
@@ -255,53 +232,39 @@ public class ReportFillService {
         ExamRecordEntity exam = report.getExamRecordId() == null
                 ? null : examRecordMapper.selectById(report.getExamRecordId());
 
-        List<PackageItemDetailVo> items = packageMapper.selectItemDetailsByPackageId(appointment.getPackageId());
-        if (items == null) {
-            items = List.of();
-        }
-
+        // 录入清单 = 【报告自己的明细行】,不是套餐当前配置。
+        //   明细行在报告生成时就固化好了(见 ReportGenerateService#freezeItems),
+        //   套餐之后再怎么改组,这份报告该查哪些项都不会变。
+        //   旧实现实时查套餐,套餐改一次组,已出报告的内容就跟着漂移 ——
+        //   报告里查过的项在页面上消失、套餐新加的项凭空出现,医生重录就把历史覆盖了。
         List<ReportItemEntity> existing = reportItemMapper.selectList(
                 new LambdaQueryWrapper<ReportItemEntity>()
                         .eq(ReportItemEntity::getReportId, reportId)
-                        .orderByAsc(ReportItemEntity::getSort));
+                        .orderByAsc(ReportItemEntity::getSort)
+                        .orderByAsc(ReportItemEntity::getId));
 
         PackageEntity pkg = packageMapper.selectById(appointment.getPackageId());
         StoreEntity store = appointment.getStoreId() == null
                 ? null : storeMapper.selectById(appointment.getStoreId());
 
-        return new Context(report, appointment, exam, items, existing,
+        return new Context(report, appointment, exam, existing,
                 pkg == null ? null : pkg.getName(),
                 store == null ? null : store.getName());
     }
 
     private ReportFillVO build(Context ctx) {
-        // 已存结果按 item_id 建索引;历史数据 item_id 为空,按项目名兜底匹配
-        Map<Long, ReportItemEntity> byItemId = new LinkedHashMap<>();
-        Map<String, ReportItemEntity> byName = new LinkedHashMap<>();
-        for (ReportItemEntity item : ctx.existing) {
-            if (item.getItemId() != null) {
-                byItemId.put(item.getItemId(), item);
-            }
-            if (StringUtils.hasText(item.getItemName())) {
-                byName.putIfAbsent(item.getItemName(), item);
-            }
-        }
-
-        Map<Long, ReportFillGroupVO.ReportFillGroupVOBuilder> groupBuilders = new LinkedHashMap<>();
-        Map<Long, List<ReportFillItemVO>> groupItems = new LinkedHashMap<>();
-        Map<Long, int[]> counters = new LinkedHashMap<>();   // [total, filled]
+        // 清单就是明细行本身,按组聚合即可。
+        // 不再需要"套餐当前项 vs 已存结果"的两套数据合并 —— 那正是内容漂移的来源。
+        Map<String, ReportFillGroupVO.ReportFillGroupVOBuilder> groupBuilders = new LinkedHashMap<>();
+        Map<String, List<ReportFillItemVO>> groupItems = new LinkedHashMap<>();
+        Map<String, int[]> counters = new LinkedHashMap<>();   // [total, filled]
 
         int filled = 0;
         int abnormal = 0;
 
-        for (PackageItemDetailVo meta : ctx.items) {
-            ReportItemEntity saved = byItemId.get(meta.getItemId());
-            if (saved == null) {
-                saved = byName.get(meta.getItemName());
-            }
-            String value = saved == null ? null : saved.getResultValue();
-            int flag = saved == null || saved.getAbnormalFlag() == null
-                    ? ReportItemAnalyzer.NORMAL : saved.getAbnormalFlag();
+        for (ReportItemEntity row : ctx.existing) {
+            String value = row.getResultValue();
+            int flag = row.getAbnormalFlag() == null ? ReportItemAnalyzer.NORMAL : row.getAbnormalFlag();
             boolean hasValue = StringUtils.hasText(value);
             if (hasValue) {
                 filled++;
@@ -311,31 +274,32 @@ public class ReportFillService {
             }
 
             ReportFillItemVO vo = ReportFillItemVO.builder()
-                    .itemId(meta.getItemId())
-                    .itemName(meta.getItemName())
-                    .unit(meta.getUnit())
-                    .refRange(meta.getRefRange())
-                    .resultType(meta.getResultType())
+                    .rowId(row.getId())
+                    .itemId(row.getItemId())
+                    .itemName(row.getItemName())
+                    .unit(row.getUnit())
+                    .refRange(row.getRefRange())
+                    .resultType(row.getResultType())
                     .resultValue(value)
                     .abnormalFlag(flag)
                     .abnormalText(ReportItemAnalyzer.flagText(flag))
-                    .doctorAdvice(saved == null ? null : saved.getDoctorAdvice())
+                    .doctorAdvice(row.getDoctorAdvice())
                     .build();
 
-            Long groupId = meta.getGroupId() == null ? -1L : meta.getGroupId();
-            groupItems.computeIfAbsent(groupId, k -> new ArrayList<>()).add(vo);
-            int[] c = counters.computeIfAbsent(groupId, k -> new int[]{0, 0});
+            // 按组名聚合(明细行里存的是组名快照,没有 groupId:历史数据也没有)
+            String groupKey = StringUtils.hasText(row.getGroupName()) ? row.getGroupName() : "其他";
+            groupItems.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(vo);
+            int[] c = counters.computeIfAbsent(groupKey, k -> new int[]{0, 0});
             c[0]++;
             if (hasValue) {
                 c[1]++;
             }
-            groupBuilders.computeIfAbsent(groupId, k -> ReportFillGroupVO.builder()
-                    .groupId(meta.getGroupId())
-                    .groupName(meta.getGroupName()));
+            groupBuilders.computeIfAbsent(groupKey, k -> ReportFillGroupVO.builder()
+                    .groupName(groupKey));
         }
 
         List<ReportFillGroupVO> groups = new ArrayList<>(groupBuilders.size());
-        for (Map.Entry<Long, ReportFillGroupVO.ReportFillGroupVOBuilder> e : groupBuilders.entrySet()) {
+        for (Map.Entry<String, ReportFillGroupVO.ReportFillGroupVOBuilder> e : groupBuilders.entrySet()) {
             int[] c = counters.get(e.getKey());
             groups.add(e.getValue()
                     .items(groupItems.get(e.getKey()))
@@ -358,7 +322,7 @@ public class ReportFillService {
                 .examStatus(examStatus)
                 .examStatusText(examStatusText(examStatus))
                 .filledCount(filled)
-                .totalCount(ctx.items.size())
+                .totalCount(ctx.existing.size())
                 .abnormalCount(abnormal)
                 .conclusion(ctx.report.getConclusion())
                 .advice(ctx.report.getAdvice())

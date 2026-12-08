@@ -22,6 +22,16 @@ public class AppointmentCreateDTO {
     @Schema(description = "订单号", example = "KJ20261127123456789")
     private String orderNo;
 
+    /**
+     * 要约的【订单明细】id。
+     *
+     * <p>一单多套餐时每条明细要各自约一次(一条明细 = 一个人次),所以约号必须指明是哪条明细。
+     * <p>可空:不传时后端自动挑「该订单下还没有有效预约的第一条明细」,
+     * 单套餐订单(绝大多数)因此完全不用改前端。
+     */
+    @Schema(description = "订单明细 id(选填;不传则自动选第一条未约的明细)", example = "9008")
+    private Long orderItemId;
+
     @NotBlank(message = "请选择体检日期")
     @Schema(description = "体检日期", example = "2026-12-03")
     private String date;
