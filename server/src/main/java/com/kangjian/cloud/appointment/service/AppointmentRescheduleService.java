@@ -19,8 +19,8 @@ import java.time.format.DateTimeParseException;
 /**
  * 改约(换日期/时段)。
  * <p>
- * 顺序必须"先扣新号,再还旧号,最后改预约单":若先还旧号,新号已满导致回滚时旧号已退回,
- * 用户会丢失原预约。整个方法一个事务,任一步失败号源与预约单都回到原样。
+ * 先按原状态和号源更新预约单,赢得本次改约后才扣新号、还旧号。
+ * 整个方法一个事务,扣不到新号时预约单回滚,旧号也不会被归还。
  * <p>
  * 改约同样受"同一体检人同一天同一门店不能重复"约束,复用 AppointmentDuplicateChecker(排除自身)。
  * 成功后 status 置 3(已改约);3 仍属有效预约,可再次改约、取消或签到。
@@ -82,20 +82,19 @@ public class AppointmentRescheduleService {
             throw new BizException("新时段和原时段相同,无需改约");
         }
 
-        // 先扣新号(Redis 预扣 + 库条件更新);库扣不成会抛异常,旧号此时还没动
-        scheduleStockService.deduct(target.getId(), 1);
-        // 再还旧号:库加成功、事务提交后才回补 Redis
-        if (appt.getScheduleId() != null) {
-            scheduleStockService.release(appt.getScheduleId(), 1);
-        }
-
         AppointmentEntity update = new AppointmentEntity();
-        update.setId(appt.getId());
         update.setScheduleId(target.getId());
         update.setExamDate(examDate);
         update.setTimeSlot(timeSlot);
         update.setStatus(3);                                   // 3 已改约
-        appointmentMapper.updateById(update);
+        if (appointmentMapper.updateIfUnchanged(appt, update) == 0) {
+            throw new BizException("预约已变更,请刷新后重试");
+        }
+
+        scheduleStockService.deduct(target.getId(), 1);
+        if (appt.getScheduleId() != null) {
+            scheduleStockService.release(appt.getScheduleId(), 1);
+        }
 
         log.info("[预约] 改约成功 apptNo={} {} {} → {} {}",
                 appt.getApptNo(), appt.getExamDate(), appt.getTimeSlot(), examDate, timeSlot);

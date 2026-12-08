@@ -121,10 +121,9 @@ public class OrderCancelService {
         //   旧实现 limit 1 只取一张:一单多套餐时另一张预约会被漏掉 ——
         //   订单取消了但预约还在,号源白占着,用户手上还留着一张作废的预约单。
         //   已改约(3)的预约也要一起取消并还号,否则取消订单后用户还留着一次体检预约。
-        List<AppointmentEntity> appts = activeAppointments(order.getId());
-
         // ---------- 没付过钱:直接取消,不动渠道 ----------
         if (!Integer.valueOf(1).equals(order.getPayStatus())) {
+            List<AppointmentEntity> appts = lockActiveAppointments(order.getId());
             cancelAppointments(appts);
 
             OrderEntity update = new OrderEntity();
@@ -190,10 +189,12 @@ public class OrderCancelService {
     }
 
     /** 该订单【全部】还没履约的预约(0 待体检 / 3 已改约);已完成(1)的不动 */
-    private List<AppointmentEntity> activeAppointments(Long orderId) {
+    private List<AppointmentEntity> lockActiveAppointments(Long orderId) {
         return appointmentMapper.selectList(new LambdaQueryWrapper<AppointmentEntity>()
                 .eq(AppointmentEntity::getOrderId, orderId)
-                .in(AppointmentEntity::getStatus, 0, 3));
+                .in(AppointmentEntity::getStatus, 0, 3)
+                .orderByAsc(AppointmentEntity::getId)
+                .last("for update"));
     }
 
     /**
@@ -209,7 +210,7 @@ public class OrderCancelService {
 
         // 事务 B 里重新查一遍,而不是用事务 A 的结果:两个事务之间预约可能已经变了
         //   (用户在这期间自己取消了预约),按最新状态取消才不会误伤已完成的体检。
-        List<AppointmentEntity> appts = activeAppointments(task.getOrderId());
+        List<AppointmentEntity> appts = lockActiveAppointments(task.getOrderId());
         cancelAppointments(appts);
 
         OrderEntity orderUpdate = new OrderEntity();
@@ -229,21 +230,20 @@ public class OrderCancelService {
     /** 取消【全部】待履约预约 + 逐张还号(空列表直接跳过) */
     private void cancelAppointments(List<AppointmentEntity> appts) {
         for (AppointmentEntity appt : appts) {
-            cancelAppointment(appt.getId(), appt.getScheduleId());
+            cancelAppointment(appt);
         }
     }
 
-    /** 取消预约 + 还号(可空;apptId 为空直接跳过) */
-    private void cancelAppointment(Long apptId, Long scheduleId) {
-        if (apptId == null) {
-            return;
-        }
+    /** 取消并归还锁定时读到的当前号源。 */
+    private void cancelAppointment(AppointmentEntity appointment) {
         AppointmentEntity apptUpdate = new AppointmentEntity();
-        apptUpdate.setId(apptId);
         apptUpdate.setStatus(2);                       // 2 已取消
         apptUpdate.setCancelReason("订单取消,预约同步取消");
-        appointmentMapper.updateById(apptUpdate);
+        if (appointmentMapper.updateIfUnchanged(appointment, apptUpdate) == 0) {
+            return;
+        }
 
+        Long scheduleId = appointment.getScheduleId();
         if (scheduleId != null) {
             // 事务 B 提交后才回补 Redis 余量,库回滚时不会凭空多号
             scheduleStockService.release(scheduleId, 1);
@@ -282,6 +282,7 @@ public class OrderCancelService {
                 new LambdaQueryWrapper<PaymentEntity>()
                         .eq(PaymentEntity::getOrderId, orderId)
                         .eq(PaymentEntity::getStatus, 1)
+                        .eq(PaymentEntity::getReconcileRequired, false)
                         .orderByDesc(PaymentEntity::getId)
                         .last("limit 1"));
         if (payment == null) {

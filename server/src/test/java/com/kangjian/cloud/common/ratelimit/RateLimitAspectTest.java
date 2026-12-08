@@ -12,6 +12,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -96,6 +97,25 @@ class RateLimitAspectTest {
     }
 
     @Test
+    void longEndpointKeyKeepsAuthenticatedUsersIsolatedDuringOutage() throws Throwable {
+        // An unstubbed Redis template returns no script result.
+        RateLimitAspect realAspect = new RateLimitAspect(new RateLimiter(mock(StringRedisTemplate.class)));
+        UserContext.set(12L, "customer");
+        prepareRequest("10.1.2.3");
+        assertThat(realAspect.around(joinPoint("longKeyEndpoint", new Object[]{}, "ok"))).isEqualTo("ok");
+
+        prepareRequest("10.9.9.9");
+        ProceedingJoinPoint rejected = joinPoint("longKeyEndpoint", new Object[]{}, "ok");
+        BizException ex = catchThrowableOfType(() -> realAspect.around(rejected), BizException.class);
+        assertThat(ex).isNotNull();
+        assertThat(ex.getCode()).isEqualTo(429);
+        verify(rejected, never()).proceed();
+
+        UserContext.set(13L, "customer");
+        assertThat(realAspect.around(joinPoint("longKeyEndpoint", new Object[]{}, "ok"))).isEqualTo("ok");
+    }
+
+    @Test
     @DisplayName("未登录时 USER 维度降级为 IP,不会所有人共用一个桶")
     void bucketFallsBackToIp() throws Throwable {
         prepareRequest("10.1.2.3");
@@ -158,6 +178,12 @@ class RateLimitAspectTest {
 
         @RateLimit(key = "sms:send", permits = 3, window = 60, dimension = RateLimitDimension.IP)
         public Object sendCode() {
+            return "ok";
+        }
+
+        @RateLimit(key = "order:create:long-endpoint-name-that-would-have-truncated-the-authenticated-user-id",
+                permits = 1)
+        public Object longKeyEndpoint() {
             return "ok";
         }
     }

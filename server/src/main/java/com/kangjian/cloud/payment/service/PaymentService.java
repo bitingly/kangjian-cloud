@@ -1,6 +1,7 @@
 package com.kangjian.cloud.payment.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.kangjian.cloud.common.exception.BizException;
 import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.entity.OrderItemEntity;
@@ -13,6 +14,9 @@ import com.kangjian.cloud.payment.channel.PayResult;
 import com.kangjian.cloud.payment.channel.PaymentChannel;
 import com.kangjian.cloud.payment.entity.PaymentEntity;
 import com.kangjian.cloud.payment.mapper.PaymentMapper;
+import com.kangjian.cloud.payment.reconcile.ReconcileDiffType;
+import com.kangjian.cloud.payment.reconcile.entity.ReconcileDiffEntity;
+import com.kangjian.cloud.payment.reconcile.mapper.ReconcileDiffMapper;
 import com.kangjian.cloud.security.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +40,10 @@ public class PaymentService {
     /** oms_payment.status:0 待支付 1 成功 2 已退款 */
     private static final int PAYMENT_PENDING = 0;
 
+    private enum Confirmation {
+        UNCONFIRMED, APPLIED, RECONCILE
+    }
+
     /**
      * 原始报文落库长度上限。
      * raw_notify 是 TEXT(65535 字节),utf8mb4 下一个字符最多占 4 字节,16000 字符以内绝对安全;
@@ -53,6 +61,7 @@ public class PaymentService {
     private final PlatformTransactionManager transactionManager;
     /** 支付成功后把订单从超时延迟队列摘掉(避免到期被空扫一次) */
     private final OrderDelayQueue delayQueue;
+    private final ReconcileDiffMapper reconcileDiffMapper;
 
     /**
      * 发起支付。本方法不能加 @Transactional。
@@ -77,6 +86,9 @@ public class PaymentService {
         }
         if (!Integer.valueOf(0).equals(order.getStatus())) {
             throw new BizException("当前订单状态不能支付");
+        }
+        if (order.getExpireTime() != null && !order.getExpireTime().isAfter(LocalDateTime.now())) {
+            throw new BizException("订单支付已超时");
         }
 
         // 渠道先解析:配置错了要在写库之前就失败,别留一条无主的支付单
@@ -109,16 +121,19 @@ public class PaymentService {
             }
             // 支付单 + 订单两表必须原子,这是本方法唯一需要事务的地方
             // 主动发起支付成功(mock 渠道),没有"渠道回调报文"这种东西可留
-            inTransaction(() -> markPaid(ctx.getPayNo(),
-                    properties.getChannel().toUpperCase(Locale.ROOT) + System.currentTimeMillis(), null, null));
-            return PayResult.done(true);
+            Confirmation resultState = new TransactionTemplate(transactionManager).execute(status ->
+                    markPaid(ctx.getPayNo(), payment.getChannel() + System.currentTimeMillis(), null, null));
+            if (resultState == Confirmation.APPLIED) {
+                delayQueue.remove(orderNo);
+            }
+            return PayResult.done(resultState == Confirmation.APPLIED);
         }
         return result;
     }
 
     /** return_url 回调:回调参数里没有金额,也没有原始报文要留 */
     public boolean confirmPaid(String payNo, String tradeNoFromParam) {
-        return confirmPaid(payNo, tradeNoFromParam, null, null);
+        return confirm(payNo, tradeNoFromParam, null, null) == Confirmation.APPLIED;
     }
 
     /** 兼容旧调用方:没有报文可留时走这里 */
@@ -141,9 +156,13 @@ public class PaymentService {
      *                       用于事后对账、客诉举证、异常重放;不入账不写。
      */
     public boolean confirmPaid(String payNo, String tradeNoFromParam, BigDecimal declaredAmount, String rawNotify) {
+        return confirm(payNo, tradeNoFromParam, declaredAmount, rawNotify) != Confirmation.UNCONFIRMED;
+    }
+
+    private Confirmation confirm(String payNo, String tradeNoFromParam, BigDecimal declaredAmount, String rawNotify) {
         if (!StringUtils.hasText(payNo)) {
             log.warn("[支付] 回调缺少 out_trade_no");
-            return false;
+            return Confirmation.UNCONFIRMED;
         }
 
         PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
@@ -151,12 +170,12 @@ public class PaymentService {
                 .last("limit 1"));
         if (payment == null) {
             log.warn("[支付] 回调的支付单不存在 payNo={}", payNo);
-            return false;
+            return Confirmation.UNCONFIRMED;
         }
 
         // 已经入账过 → 幂等返回
-        if (Integer.valueOf(1).equals(payment.getStatus())) {
-            return true;
+        if (!Integer.valueOf(PAYMENT_PENDING).equals(payment.getStatus())) {
+            return recordedConfirmation(payment);
         }
 
         // 用这笔支付单当初用的渠道,不是当前全局配置:配置从 alipay 改成 mock 之后,
@@ -164,13 +183,13 @@ public class PaymentService {
         PaymentChannel channel = resolveChannel(payment.getChannel());
         if (channel == null) {
             log.error("[支付] 支付渠道未配置 channel={} payNo={}", payment.getChannel(), payNo);
-            return false;
+            return Confirmation.UNCONFIRMED;
         }
 
         boolean paid = channel.queryPaid(payNo);
         if (!paid) {
             log.warn("[支付] 查单未支付 payNo={}", payNo);
-            return false;
+            return Confirmation.UNCONFIRMED;
         }
 
         // 拿不到(null)= 跳过这一层比对
@@ -188,12 +207,12 @@ public class PaymentService {
                 ? tradeNoFromParam
                 : "QUERY" + System.currentTimeMillis();
         // 实收金额传到 markPaid 做最后一道比对。入账才开事务,查单的网络耗时留在事务外
-        inTransaction(() -> markPaid(payNo, tradeNo, paidAmount, rawNotify));
-        // 入账已提交 → 订单不会再超时,主动从延迟队列摘掉,免得到期后被空扫一次。
-        // 放在事务【外】:事务内摘掉后若回滚,队列里这笔单就没了,再也没人关它。
-        // remove 内部已 catch,失败只 warn,不影响支付结果。
-        delayQueue.remove(payment.getOrderNo());
-        return true;
+        Confirmation result = new TransactionTemplate(transactionManager).execute(status ->
+                markPaid(payNo, tradeNo, paidAmount, rawNotify));
+        if (result == Confirmation.APPLIED) {
+            delayQueue.remove(payment.getOrderNo());
+        }
+        return result;
     }
 
     /**
@@ -210,13 +229,11 @@ public class PaymentService {
         return channels.get(code.trim().toLowerCase(Locale.ROOT));
     }
 
-    /**
-     * 把一段只写库的逻辑包进短事务。
-     * 用 TransactionTemplate 而不是 @Transactional,是因为事务边界必须落在方法内部 ——
-     * 外层方法还要先做远程调用,不能整体被事务包住。
-     */
-    private void inTransaction(Runnable work) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> work.run());
+    private Confirmation recordedConfirmation(PaymentEntity payment) {
+        if (Integer.valueOf(2).equals(payment.getStatus()) || Boolean.TRUE.equals(payment.getReconcileRequired())) {
+            return Confirmation.RECONCILE;
+        }
+        return Confirmation.APPLIED;
     }
 
     /**
@@ -225,16 +242,12 @@ public class PaymentService {
      * <p>被三处调用:mock 渠道直接成功、return_url 主动查单成功、异步 notify。
      * 写三遍迟早有一处漏改,状态就脏了,所以入账只留这一个入口。
      *
-     * <p>必须在事务中调用(inTransaction 或上层事务):"支付单置成功 + 订单置已支付"是两次 update,
-     * 少一次就是"钱收了、单没变"或"单变了、支付单还是待支付"的对账黑洞。
-     *
-     * <p>幂等靠重读支付单状态;金额要过两道校验(明细见方法体),
-     * 共同堵住"付 1 分钱、订单标已支付"的路径。
+     * <p>在同一事务内用订单条件更新裁决与关单的竞争，并用支付单条件更新阻止重复入账。
      *
      * @param rawNotify 原始回调报文。为 null 表示这次没有报文可留(主动支付成功 / return_url),
      *                  此时【不覆盖】已落库的报文 —— updateById 对 null 字段默认不参与 SQL。
      */
-    private void markPaid(String payNo, String tradeNo, BigDecimal paidAmount, String rawNotify) {
+    private Confirmation markPaid(String payNo, String tradeNo, BigDecimal paidAmount, String rawNotify) {
         PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
                 .eq(PaymentEntity::getPayNo, payNo)
                 .last("limit 1"));
@@ -243,9 +256,8 @@ public class PaymentService {
         }
 
         // 支付宝会重复通知同一个结果,重复入账就是重复记账
-        if (Integer.valueOf(1).equals(payment.getStatus())) {
-            log.info("[支付] 重复入账请求,已忽略 payNo={}", payNo);
-            return;
+        if (!Integer.valueOf(PAYMENT_PENDING).equals(payment.getStatus())) {
+            return recordedConfirmation(payment);
         }
 
         BigDecimal expect = payment.getAmount();
@@ -274,27 +286,57 @@ public class PaymentService {
             throw new BizException("支付金额与订单应付金额不一致,已拒绝入账");
         }
 
-        // 下面两次 update 必须同属一个事务
+        LocalDateTime now = LocalDateTime.now();
+        OrderEntity orderUpdate = new OrderEntity();
+        orderUpdate.setId(payment.getOrderId());
+        orderUpdate.setPayChannel(payment.getChannel());
+        orderUpdate.setTradeNo(tradeNo);
+        orderUpdate.setPayTime(now);
+        boolean applied = orderMapper.markPaidIfPending(orderUpdate) == 1;
+
         PaymentEntity paymentUpdate = new PaymentEntity();
         paymentUpdate.setId(payment.getId());
         paymentUpdate.setStatus(1);
         paymentUpdate.setTradeNo(tradeNo);
-        paymentUpdate.setNotifyTime(LocalDateTime.now());
+        paymentUpdate.setNotifyTime(now);
+        paymentUpdate.setReconcileRequired(!applied);
         // 原始报文只在真拿到时才写:null 不参与 SQL,不会把 notify 落下的报文冲掉
         paymentUpdate.setRawNotify(truncateRaw(rawNotify));
-        paymentMapper.updateById(paymentUpdate);
-
-        OrderEntity orderUpdate = new OrderEntity();
-        orderUpdate.setId(payment.getOrderId());
-        orderUpdate.setStatus(1);
-        orderUpdate.setPayStatus(1);
-        orderUpdate.setPayChannel(payment.getChannel());   // 从支付单带过来,保证两边一致
-        orderUpdate.setTradeNo(tradeNo);
-        orderUpdate.setPayTime(LocalDateTime.now());
-        orderMapper.updateById(orderUpdate);
+        int rows = paymentMapper.update(paymentUpdate, new LambdaUpdateWrapper<PaymentEntity>()
+                .eq(PaymentEntity::getId, payment.getId())
+                .eq(PaymentEntity::getStatus, PAYMENT_PENDING));
+        if (rows == 0) {
+            if (applied) {
+                throw new IllegalStateException("订单入账后未能更新支付单 " + payNo);
+            }
+            PaymentEntity current = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
+                    .eq(PaymentEntity::getId, payment.getId())
+                    .last("for update"));
+            if (current == null || Integer.valueOf(PAYMENT_PENDING).equals(current.getStatus())) {
+                throw new IllegalStateException("支付单状态异常 " + payNo);
+            }
+            return recordedConfirmation(current);
+        }
+        if (!applied) {
+            ReconcileDiffEntity diff = new ReconcileDiffEntity();
+            diff.setBillDate(now.toLocalDate());
+            diff.setDiffType(ReconcileDiffType.PAYMENT_SUCCESS_NOT_APPLIED.name());
+            diff.setOrderNo(payment.getOrderNo());
+            diff.setPayNo(payNo);
+            diff.setTradeNo(tradeNo);
+            diff.setLocalAmount(expect);
+            diff.setChannelAmount(paidAmount);
+            diff.setDetail("渠道已收款，订单已离开待支付状态。请核对该笔渠道流水。");
+            diff.setStatus(ReconcileDiffEntity.STATUS_PENDING);
+            reconcileDiffMapper.insert(diff);
+            log.error("[支付] 渠道已收款但订单无法入账，需对账 payNo={} orderNo={} tradeNo={}",
+                    payNo, payment.getOrderNo(), tradeNo);
+            return Confirmation.RECONCILE;
+        }
 
         log.info("[支付] 入账成功 payNo={} orderNo={} tradeNo={} amount={}",
                 payNo, payment.getOrderNo(), tradeNo, expect);
+        return Confirmation.APPLIED;
     }
     /**
      * 报文超长时截断。

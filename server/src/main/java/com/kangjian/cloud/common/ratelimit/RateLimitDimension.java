@@ -10,7 +10,7 @@ package com.kangjian.cloud.common.ratelimit;
  *   <li><b>IP</b> —— 登录、验证码这类"还没有身份"的接口。此时没有 userId,
  *       只能按来源 IP 计(IP 的取值已经由 ClientIpUtil 处理过伪造风险);</li>
  *   <li><b>GLOBAL</b> —— 保护下游资源的接口(比如导出、批量任务),
- *       全站共享一个配额,防止某个接口被所有人打满。</li>
+ *       Redis 正常时全站共享一个配额,Redis 不可用时每实例各自限流。</li>
  * </ul>
  */
 public enum RateLimitDimension {
@@ -21,6 +21,6 @@ public enum RateLimitDimension {
     /** 按客户端 IP */
     IP,
 
-    /** 全站共享一个配额 */
+    /** Redis 正常时全站共享配额,降级时按实例计数 */
     GLOBAL
 }

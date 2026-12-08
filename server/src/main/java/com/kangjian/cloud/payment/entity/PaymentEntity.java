@@ -28,6 +28,8 @@ public class PaymentEntity {
     private LocalDateTime notifyTime;
     /** 原始回调报文 */
     private String rawNotify;
+    /** 渠道确认收款，但该笔支付未应用到订单，需要对账。 */
+    private Boolean reconcileRequired;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

@@ -5,6 +5,7 @@ import com.kangjian.cloud.config.PayProperties;
 import com.kangjian.cloud.order.entity.OrderEntity;
 import com.kangjian.cloud.order.mapper.OrderItemMapper;
 import com.kangjian.cloud.order.mapper.OrderMapper;
+import com.kangjian.cloud.order.service.OrderDelayQueue;
 import com.kangjian.cloud.payment.channel.PayResult;
 import com.kangjian.cloud.payment.channel.PaymentChannel;
 import com.kangjian.cloud.payment.entity.PaymentEntity;
@@ -53,6 +54,7 @@ class PaymentServicePayTest {
     @Mock private PayProperties properties;
     @Mock private PlatformTransactionManager transactionManager;
     @Mock private PaymentChannel channel;
+    @Mock private OrderDelayQueue delayQueue;
 
     @InjectMocks private PaymentService service;
 
@@ -129,6 +131,8 @@ class PaymentServicePayTest {
         given(channel.prepay(any())).willReturn(PayResult.done(true));
         given(paymentMapper.selectOne(any())).willReturn(payment(0, "299.00"));
         given(orderMapper.selectById(any())).willReturn(order(0, 0, "299.00"));
+        given(orderMapper.markPaidIfPending(any())).willReturn(1);
+        given(paymentMapper.update(any(), any())).willReturn(1);
 
         PayResult result = service.pay("KJ001");
 
@@ -142,10 +146,8 @@ class PaymentServicePayTest {
         inOrder.verify(transactionManager).commit(any());
 
         // 入账两张表都要动,且订单落到 1 已支付待约号 / payStatus 1
-        verify(paymentMapper).updateById(any(PaymentEntity.class));
-        // lambda 参数必须显式标类型:BaseMapper.updateById 有 T / Collection<T> 两个重载
-        verify(orderMapper).updateById(argThat((OrderEntity o) ->
-                Integer.valueOf(1).equals(o.getStatus()) && Integer.valueOf(1).equals(o.getPayStatus())));
+        verify(paymentMapper).update(argThat(p -> Boolean.FALSE.equals(p.getReconcileRequired())), any());
+        verify(orderMapper).markPaidIfPending(argThat(o -> o.getPayTime() != null));
     }
 
     @Test

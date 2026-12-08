@@ -171,7 +171,7 @@ class ScheduleConcurrencyTest {
     }
 
     @Test
-    @DisplayName("Redis 预扣 + 库兜底:200 并发抢 100 个号,成功恰好 100,Redis 余量归零")
+    @DisplayName("Redis 预扣 + 库兜底:200 并发抢 100 个号,成功恰好 100")
     void redisPreDeductNeverOversells() throws Exception {
         Long scheduleId = newSchedule(CAPACITY);
         // 模拟"用户刚打开选时段页":读排期时预热,把真实余量写进 Redis
@@ -204,8 +204,26 @@ class ScheduleConcurrencyTest {
                 .as("最终裁决在库:booked 必须等于容量,不能超卖也不能少卖")
                 .isEqualTo(CAPACITY);
         assertThat(left)
-                .as("Redis 余量应与库一致,扣到 0")
-                .isEqualTo("0");
+                .as("Redis 扣到 0,或在库扣成功推翻预扣结果后失效")
+                .isIn("0", null);
+    }
+
+    @Test
+    @DisplayName("Redis 保留旧的 0 时仍能约到已归还的号,且成功后失效缓存")
+    void retainedZeroDoesNotHideReleasedStock() {
+        Long scheduleId = newSchedule(1);
+        String key = "kj:schedule:stock:" + scheduleId;
+        assertThat(scheduleMapper.book(scheduleId, 1)).isEqualTo(1);
+        scheduleStockService.warmUp(scheduleMapper.selectById(scheduleId));
+
+        // 模拟库里已经归还,但 Redis 回补被熔断跳过。
+        assertThat(scheduleMapper.release(scheduleId, 1)).isEqualTo(1);
+        assertThat(redis.opsForValue().get(key)).isEqualTo("0");
+
+        scheduleStockService.deduct(scheduleId, 1);
+
+        assertThat(scheduleMapper.selectById(scheduleId).getBooked()).isEqualTo(1);
+        assertThat(redis.opsForValue().get(key)).isNull();
     }
 
     @Test

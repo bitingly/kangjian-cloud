@@ -160,7 +160,7 @@ public class ReconcileService {
             // payStatus=2(已退款)不算异常:先付款后退款,支付单 status 保持 1(成功)不变,
             // 订单 payStatus 落到 2 —— 这条链路是正常的,报出来就是误报。
             // (最初写成"payStatus 必须为 1",拿 12-01 的真实退款数据一跑就报了 9 条假差异。)
-            if (Integer.valueOf(0).equals(order.getPayStatus())) {
+            if (Integer.valueOf(0).equals(order.getPayStatus()) && !Boolean.TRUE.equals(p.getReconcileRequired())) {
                 record(billDate, ReconcileDiffType.PAYMENT_SUCCESS_ORDER_UNPAID, order.getOrderNo(),
                         p.getPayNo(), p.getTradeNo(), p.getAmount(), null,
                         "支付单已成功,订单仍为待支付(payStatus=0)");
@@ -189,6 +189,7 @@ public class ReconcileService {
         for (OrderEntity o : paidOrders) {
             Long cnt = paymentMapper.selectCount(new LambdaQueryWrapper<PaymentEntity>()
                     .eq(PaymentEntity::getOrderId, o.getId())
+                    .eq(PaymentEntity::getReconcileRequired, false)
                     .eq(PaymentEntity::getStatus, 1));
             if (cnt == null || cnt == 0) {
                 record(billDate, ReconcileDiffType.ORDER_PAID_WITHOUT_PAYMENT, o.getOrderNo(), null,

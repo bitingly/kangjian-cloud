@@ -50,10 +50,11 @@ public class AppointmentCancelService {
 
         // ① 预约单 → 已取消
         AppointmentEntity apptUpdate = new AppointmentEntity();
-        apptUpdate.setId(appt.getId());
         apptUpdate.setStatus(2);
         apptUpdate.setCancelReason(reason == null || reason.isBlank() ? "用户取消预约" : reason.trim());
-        appointmentMapper.updateById(apptUpdate);
+        if (appointmentMapper.updateIfUnchanged(appt, apptUpdate) == 0) {
+            throw new BizException("预约已变更,请刷新后重试");
+        }
 
         // ② 号源归还:库加成功,事务提交后才回补 Redis
         if (appt.getScheduleId() != null) {

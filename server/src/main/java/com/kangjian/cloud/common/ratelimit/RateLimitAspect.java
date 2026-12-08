@@ -20,6 +20,8 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.util.Locale;
+
 /**
  * 限流切面:在标了 {@link RateLimit} 的方法进入业务代码之前先计一次数。
  *
@@ -41,9 +43,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @RequiredArgsConstructor
 public class RateLimitAspect {
 
-    /** key 里不要塞太长的类名:Redis key 也是要人看的 */
-    private static final int MAX_KEY = 80;
-
     private final RateLimiter rateLimiter;
 
     @Around("@annotation(com.kangjian.cloud.common.ratelimit.RateLimit)")
@@ -62,8 +61,9 @@ public class RateLimitAspect {
             String msg = StringUtils.hasText(ann.message())
                     ? ann.message()
                     : "操作过于频繁,请 " + seconds + " 秒后再试";
-            log.warn("[限流] 拒绝 bucket={} permits={}/{}s 当前={} 等待={}s",
-                    bucket, ann.permits(), ann.window(), decision.current(), seconds);
+            log.warn("[限流] 拒绝 bucket={} permits={}/{}s 当前={} 等待={}s 来源={}",
+                    RateLimiter.boundedBucket(bucket), ann.permits(), ann.window(), decision.current(), seconds,
+                    decision.source());
             // 429 而不是 400:前端要能区分"参数错了"和"你太快了"
             throw new BizException(RCode.TOO_MANY_REQUESTS.getCode(), msg);
         }
@@ -76,8 +76,7 @@ public class RateLimitAspect {
                 ? ann.key()
                 : signature.getDeclaringType().getSimpleName() + "#" + signature.getName();
         String identity = identityOf(ann.dimension());
-        String bucket = name + ":" + ann.dimension().name().toLowerCase() + ":" + identity;
-        return bucket.length() <= MAX_KEY ? bucket : bucket.substring(0, MAX_KEY);
+        return name + ":" + ann.dimension().name().toLowerCase(Locale.ROOT) + ":" + identity;
     }
 
     private String identityOf(RateLimitDimension dimension) {

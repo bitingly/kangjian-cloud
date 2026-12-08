@@ -25,15 +25,14 @@ import java.util.List;
  * </pre>
  *
  * <p><b>为什么是"预扣 + 兜底",不是"Redis 扣完就算数":</b>
- * Redis 的 MULTI/EXEC 不支持回滚、Lua 脚本也只保证"要么全执行要么不执行",一旦进程崩在
- * "扣了 Redis、还没写库"的中间态,Redis 里的数就永久错了。所以这里只把 Redis 当【挡板】:
- * 挡住绝大多数明显没号的请求,把并发压在 MySQL 前面;真正的扣减仍由
+ * Redis 预扣与 MySQL 扣减不在同一个事务里,进程崩溃或 Redis 故障都可能让缓存余量失真。
+ * Redis 记录预扣状态,但成功和约满都由
  * {@link ScheduleMapper#book} 的条件更新完成 —— 那条 SQL 才是"绝不超卖"的依据。
  *
  * <p><b>四种结果必须分清,少一种就会出错:</b>
  * <ol>
  *   <li>预扣成功(返回剩余号数) → 必须再走库;库没扣成要回补 Redis</li>
- *   <li>余量不足(返回 -1) → 直接拒绝;偏小的情况靠读排期时的 warmUp 覆盖校准</li>
+ *   <li>余量不足(返回 -1) → 由库确认;库仍有余量时,成功提交后失效偏小的缓存</li>
  *   <li>未预热(返回 -2) → 直接走库,这里不预热:预热只在读排期时做,那里才拿得到准确值</li>
  *   <li>Redis 异常 → 熔断 30 秒,期间全部直连 DB,业务照常</li>
  * </ol>
@@ -115,15 +114,6 @@ public class ScheduleStockService {
 
         DeductState state = preDeduct(scheduleId, count);
 
-        if (state == DeductState.SOLD_OUT) {
-            // 这里不再回源"确认"一次:并发下多个线程同时拿到旧的库余量、各自重建 key,
-            // 会让 Redis 比库偏大(实测 200 线程抢 100 个号会剩 1),之后每个请求都要多走一次库。
-            // 正常链路里 Redis 与库是严格同步的(扣成功必扣库、库失败必回补),余量不足基本就是真不足;
-            // 万一因 Redis 故障导致回补失败、值偏小,用户刷新一次选时段页就会触发 warmUp 覆盖校准。
-            log.info("[号源] 预扣拒绝(余量不足) scheduleId={} count={}", scheduleId, count);
-            throw new BizException(SOLD_OUT_MSG);
-        }
-
         int rows;
         try {
             rows = scheduleMapper.book(scheduleId, count);
@@ -148,6 +138,9 @@ public class ScheduleStockService {
         if (state == DeductState.PRE_DEDUCTED) {
             // 库扣成功,但本事务还可能因为后续步骤失败而回滚 —— 那时 booked 会退回去,Redis 也得退
             onRollback(() -> giveBack(scheduleId, count));
+        } else if (state == DeductState.CACHE_SOLD_OUT) {
+            // 回补可能因熔断跳过,而 Redis 恢复后仍保留旧 key。提交后失效,让读排期重新预热。
+            evictAfterCommit(scheduleId);
         }
         log.info("[号源] 扣减成功 scheduleId={} count={} 预扣={}", scheduleId, count, state);
     }
@@ -222,7 +215,7 @@ public class ScheduleStockService {
                 return DeductState.FALLBACK;
             }
             if (r == -1L) {
-                return DeductState.SOLD_OUT;
+                return DeductState.CACHE_SOLD_OUT;
             }
             if (r == -2L) {
                 return DeductState.FALLBACK;
@@ -251,7 +244,7 @@ public class ScheduleStockService {
     /** 回补:只在 key 还存在时加,避免凭空造出一个假余量 */
     private void giveBack(Long scheduleId, int count) {
         if (!redisUsable()) {
-            // 熔断期间补不了:Redis 恢复后第一次扣减会走 -2 分支直连库,不会超卖,只是挡板暂时失效
+            // Redis 恢复后 key 可能仍在;余量不足也由库里的条件扣减确认。
             log.warn("[号源] Redis 不可用,跳过回补 scheduleId={} count={}", scheduleId, count);
             return;
         }
@@ -312,7 +305,7 @@ public class ScheduleStockService {
 
     private void markRedisDown(String scene, Exception e) {
         redisSkipUntil = System.currentTimeMillis() + REDIS_BREAKER_MS;
-        log.warn("[号源] Redis 不可用({}),{}ms 内改为直连数据库(功能正常,只是少一层挡板)。cause={}",
+        log.warn("[号源] Redis 不可用({}),{}ms 内跳过 Redis。cause={}",
                 scene, REDIS_BREAKER_MS, e.getMessage());
     }
 
@@ -322,7 +315,7 @@ public class ScheduleStockService {
         PRE_DEDUCTED,
         /** Redis 没参与(未预热 / 已熔断),只靠库 */
         FALLBACK,
-        /** Redis 明确没号 */
-        SOLD_OUT
+        /** 缓存余量不足,库里的条件更新仍是最终裁决 */
+        CACHE_SOLD_OUT
     }
 }
