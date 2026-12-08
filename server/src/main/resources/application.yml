@@ -100,6 +100,15 @@ springdoc:
 #   和内存快照敞开,没有任何理由在生产暴露。
 #   nginx 只反代 /api、/files、/ws,所以 /actuator 不会被带到公网;
 #   容器里只 expose、不 ports,外部也直接访问不到。
+# ---------- 日志 ----------
+# 每行日志带上 traceId:一次请求会打出十几条日志,高并发下它们在文件里是交错的,
+#   没有 traceId 只能靠时间戳猜哪几条属于同一次请求,排查"付了钱订单还是待支付"基本无从下手。
+# %X{traceId:-} 里的 :- 表示 MDC 没有这个 key 时填空,不会打出 "trace=null"。
+# traceId 由 TraceIdFilter 写入(网关透传 X-Trace-Id 时复用上游的值)。
+logging:
+  pattern:
+    level: "%5p [trace=%X{traceId:-}]"
+
 management:
   endpoints:
     web:
@@ -180,3 +189,12 @@ kj:
       notify-url: ${ALIPAY_NOTIFY_URL:http://127.0.0.1:8080/api/c/pay/alipay/notify}
       charset: UTF-8
       sign-type: RSA2
+  # ---------- 对账 ----------
+  # 只查差异不改数据:差异落 oms_reconcile_diff,由人判断是补单、是渠道延迟,还是真丢了钱。
+  # 自动修会把"回调丢了"变成"每天凌晨被悄悄改对",故障一直存在却没人知道。
+  reconcile:
+    enabled: ${RECONCILE_ENABLED:true}
+    # 每天凌晨 3 点跑,避开业务高峰(Spring 6 位 cron:秒 分 时 日 月 周)
+    cron: "${RECONCILE_CRON:0 0 3 * * ?}"
+    # 对账哪一天:1 = 昨天(T+1)。调大可以回溯补跑
+    lookback-days: ${RECONCILE_LOOKBACK_DAYS:1}

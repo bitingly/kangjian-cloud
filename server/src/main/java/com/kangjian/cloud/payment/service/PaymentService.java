@@ -35,6 +35,13 @@ public class PaymentService {
     /** oms_payment.status:0 待支付 1 成功 2 已退款 */
     private static final int PAYMENT_PENDING = 0;
 
+    /**
+     * 原始报文落库长度上限。
+     * raw_notify 是 TEXT(65535 字节),utf8mb4 下一个字符最多占 4 字节,16000 字符以内绝对安全;
+     * 取 8000 留足余量。正常支付宝回调参数序列化后约 1~2KB,不会触发截断。
+     */
+    private static final int RAW_NOTIFY_MAX = 8000;
+
     /** 支付单号里的时间部分格式:yyyyMMddHHmmss */
     private static final DateTimeFormatter PAY_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private final PaymentMapper paymentMapper;
@@ -98,16 +105,22 @@ public class PaymentService {
                 throw new BizException("支付失败");
             }
             // 支付单 + 订单两表必须原子,这是本方法唯一需要事务的地方
+            // 主动发起支付成功(mock 渠道),没有"渠道回调报文"这种东西可留
             inTransaction(() -> markPaid(ctx.getPayNo(),
-                    properties.getChannel().toUpperCase(Locale.ROOT) + System.currentTimeMillis(), null));
+                    properties.getChannel().toUpperCase(Locale.ROOT) + System.currentTimeMillis(), null, null));
             return PayResult.done(true);
         }
         return result;
     }
 
-    /** return_url 回调:回调参数里没有金额,跳过"回调金额"那一层核对 */
+    /** return_url 回调:回调参数里没有金额,也没有原始报文要留 */
     public boolean confirmPaid(String payNo, String tradeNoFromParam) {
-        return confirmPaid(payNo, tradeNoFromParam, null);
+        return confirmPaid(payNo, tradeNoFromParam, null, null);
+    }
+
+    /** 兼容旧调用方:没有报文可留时走这里 */
+    public boolean confirmPaid(String payNo, String tradeNoFromParam, BigDecimal declaredAmount) {
+        return confirmPaid(payNo, tradeNoFromParam, declaredAmount, null);
     }
 
     /**
@@ -121,8 +134,10 @@ public class PaymentService {
      *
      * @param declaredAmount 支付宝回调给的 total_amount(notify 才有)。
      *                       只用于交叉核对,真正和应付金额比的是主动查单查回的渠道实收金额。
+     * @param rawNotify      原始回调报文(整个参数表的 JSON,notify 才有)。落库备查,
+     *                       用于事后对账、客诉举证、异常重放;不入账不写。
      */
-    public boolean confirmPaid(String payNo, String tradeNoFromParam, BigDecimal declaredAmount) {
+    public boolean confirmPaid(String payNo, String tradeNoFromParam, BigDecimal declaredAmount, String rawNotify) {
         if (!StringUtils.hasText(payNo)) {
             log.warn("[支付] 回调缺少 out_trade_no");
             return false;
@@ -170,7 +185,7 @@ public class PaymentService {
                 ? tradeNoFromParam
                 : "QUERY" + System.currentTimeMillis();
         // 实收金额传到 markPaid 做最后一道比对。入账才开事务,查单的网络耗时留在事务外
-        inTransaction(() -> markPaid(payNo, tradeNo, paidAmount));
+        inTransaction(() -> markPaid(payNo, tradeNo, paidAmount, rawNotify));
         return true;
     }
 
@@ -208,8 +223,11 @@ public class PaymentService {
      *
      * <p>幂等靠重读支付单状态;金额要过两道校验(明细见方法体),
      * 共同堵住"付 1 分钱、订单标已支付"的路径。
+     *
+     * @param rawNotify 原始回调报文。为 null 表示这次没有报文可留(主动支付成功 / return_url),
+     *                  此时【不覆盖】已落库的报文 —— updateById 对 null 字段默认不参与 SQL。
      */
-    private void markPaid(String payNo, String tradeNo, BigDecimal paidAmount) {
+    private void markPaid(String payNo, String tradeNo, BigDecimal paidAmount, String rawNotify) {
         PaymentEntity payment = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentEntity>()
                 .eq(PaymentEntity::getPayNo, payNo)
                 .last("limit 1"));
@@ -255,6 +273,8 @@ public class PaymentService {
         paymentUpdate.setStatus(1);
         paymentUpdate.setTradeNo(tradeNo);
         paymentUpdate.setNotifyTime(LocalDateTime.now());
+        // 原始报文只在真拿到时才写:null 不参与 SQL,不会把 notify 落下的报文冲掉
+        paymentUpdate.setRawNotify(truncateRaw(rawNotify));
         paymentMapper.updateById(paymentUpdate);
 
         OrderEntity orderUpdate = new OrderEntity();
@@ -269,6 +289,19 @@ public class PaymentService {
         log.info("[支付] 入账成功 payNo={} orderNo={} tradeNo={} amount={}",
                 payNo, payment.getOrderNo(), tradeNo, expect);
     }
+    /**
+     * 报文超长时截断。
+     * 宁可留个开头,也不能让一次 INSERT 因为报文过长而失败 ——
+     * 报文是事后佐证材料,不是业务数据,缺一截不影响对账和举证。
+     */
+    private String truncateRaw(String raw) {
+        if (raw == null || raw.length() <= RAW_NOTIFY_MAX) {
+            return raw;
+        }
+        log.warn("[支付] 回调报文超长,已截断至 {} 字符 原始长度={}", RAW_NOTIFY_MAX, raw.length());
+        return raw.substring(0, RAW_NOTIFY_MAX) + "...[truncated]";
+    }
+
     private String nextPayNo() {
         return "P" + LocalDateTime.now().format(PAY_NO_FMT)
                 + String.format("%03d", ThreadLocalRandom.current().nextInt(1000));

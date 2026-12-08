@@ -1,6 +1,9 @@
 package com.kangjian.cloud.payment.channel;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.List;
 
 public interface PaymentChannel {
 
@@ -31,6 +34,23 @@ public interface PaymentChannel {
      */
     default BigDecimal queryPaidAmount(String payNo) {
         return null;
+    }
+
+    /**
+     * 拉取指定业务日的渠道账单(对账用)。
+     * <p>
+     * 设计为 default 方法:属于可选能力。默认返回空列表表示"该渠道不提供账单" ——
+     * mock 渠道本来就没有真实流水,支付宝的日账单接口则需要额外的签约和下载解析,
+     * 都不是必须有的。调用方据返回值判断:空列表 → 跳过渠道侧比对,只做本地一致性自检。
+     * <p>
+     * 这样对账任务在没有渠道账单的情况下依然有价值(本地各表之间的矛盾照样能查出来),
+     * 而不是变成一个"配了才有用、配不了就完全跑不了"的摆设。
+     *
+     * @param billDate 业务日(通常是对账日的前一天)
+     * @return 该日全部流水;渠道不支持时为空列表(不要返回 null)
+     */
+    default List<ChannelBill> queryBill(LocalDate billDate) {
+        return Collections.emptyList();
     }
 
 }

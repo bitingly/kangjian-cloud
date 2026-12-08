@@ -2,6 +2,8 @@ package com.kangjian.cloud.payment.controller;
 
 import com.alipay.api.AlipayApiException;
 import com.alipay.api.internal.util.AlipaySignature;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kangjian.cloud.common.ratelimit.RateLimit;
 import com.kangjian.cloud.common.result.R;
 import com.kangjian.cloud.config.PayProperties;
@@ -35,6 +37,7 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final PayProperties payProperties;
+    private final ObjectMapper objectMapper;
 
     /** 发起支付:mock 直接完成;支付宝返回一段表单,前端提交后跳到收银台 */
     @Operation(summary = "发起支付")
@@ -82,7 +85,8 @@ public class PaymentController {
         // ③ 入账(内部幂等;主动查单以支付宝服务端答复为准)
         try {
             // 回调的 total_amount 也传进去:null(没带/解析不了)就跳过这一层校验,不阻塞入账
-            boolean paid = paymentService.confirmPaid(payNo, tradeNo, parseAmount(totalAmount));
+            // 原始报文整表序列化后一起落库(oms_payment.raw_notify),用于事后对账 / 客诉举证 / 异常重放
+            boolean paid = paymentService.confirmPaid(payNo, tradeNo, parseAmount(totalAmount), toJson(params));
             if (!paid) {
                 // 钱可能还没到账/查单失败 → 回 failure,让支付宝按策略重试,别把订单丢了
                 log.warn("[支付宝] 异步通知未能确认支付,等待支付宝重试 out_trade_no={}", payNo);
@@ -92,6 +96,25 @@ public class PaymentController {
         } catch (Exception e) {
             log.error("[支付宝] 异步通知入账失败 out_trade_no={}", payNo, e);
             return "failure";
+        }
+    }
+
+    /**
+     * 把回调参数整表序列化成 JSON,交给 PaymentService 落 oms_payment.raw_notify。
+     *
+     * <p>为什么在验签【通过之后】才调用:验签失败意味着对方可能根本不是支付宝 ——
+     * 任何人都能往这个地址 POST 一段假参数。无条件落库等于对外开放一个免费写库入口,
+     * 几万条假请求就能把 raw_notify 撑满。失败请求只留 warn 日志,足够排查。
+     *
+     * <p>序列化失败不能影响入账:报文是佐证材料,拿不到就返回 null,让支付照常确认。
+     */
+    private String toJson(Map<String, String> params) {
+        try {
+            return objectMapper.writeValueAsString(params);
+        } catch (JsonProcessingException e) {
+            log.warn("[支付宝] 回调报文序列化失败,不影响入账 out_trade_no={}",
+                    params.get("out_trade_no"), e);
+            return null;
         }
     }
 
